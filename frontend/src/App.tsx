@@ -42,7 +42,6 @@ function Shell({ route, navigate, signOut, children }: { route: Route; navigate:
           <a className={route === 'read' ? 'active' : ''} aria-current={route === 'read' ? 'page' : undefined} href={paths.read} onClick={(event) => { event.preventDefault(); navigate('read'); }}>Read Books</a>
           <a className={route === 'stats' ? 'active' : ''} aria-current={route === 'stats' ? 'page' : undefined} href={paths.stats} onClick={(event) => { event.preventDefault(); navigate('stats'); }}>Stats</a>
           <a className={route === 'add' ? 'active' : ''} aria-current={route === 'add' ? 'page' : undefined} href={paths.add} onClick={(event) => { event.preventDefault(); navigate('add'); }}>Add Books</a>
-          <a className={route === 'importExport' ? 'active' : ''} aria-current={route === 'importExport' ? 'page' : undefined} href={paths.importExport} onClick={(event) => { event.preventDefault(); navigate('importExport'); }}>Import / Export</a>
           {signOut && <button className="button button-secondary" type="button" onClick={signOut}>Sign out</button>}
         </nav>
       </header>
@@ -186,7 +185,7 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
   }
 
   return <section className="page add-page">
-    <div className="page-heading compact"><div><p className="eyebrow">Grow your collection</p><h1>Add Books</h1><p className="lede">Find an edition by title, author, or ISBN.</p></div><button className="button button-secondary" type="button" onClick={() => navigate('library')}>View Library →</button></div>
+    <div className="page-heading compact"><div><p className="eyebrow">Grow your collection</p><h1>Add Books</h1><p className="lede">Find an edition by title, author, or ISBN.</p></div></div>
     <form className="search-form" onSubmit={submit}><label htmlFor="catalog-search">Search the catalog</label><div className="search-row"><input id="catalog-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try “The Hobbit” or an ISBN" maxLength={200} autoComplete="off" /><button className="button button-primary" type="submit">Search</button></div></form>
     {searchState === 'loading' && <p role="status">Searching the catalog…</p>}
     {message && searchState !== 'error' && <p className="form-message" role="alert">{message}</p>}
@@ -226,6 +225,7 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
       await api.markBookAsRead(workId, editionId, review);
       setRead(current => new Set(current).add(editionId));
     }} />}
+    <div className="add-page-action"><button className="button button-secondary" type="button" onClick={() => navigate('importExport')}>Import / Export →</button></div>
   </section>;
 }
 
