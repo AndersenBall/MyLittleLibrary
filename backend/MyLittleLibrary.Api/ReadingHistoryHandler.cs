@@ -30,7 +30,7 @@ public static class ReadingHistoryHandler
         MarkBookAsReadRequest input, ClaimsPrincipal user, IDocumentStore store, OpenLibraryClient catalog, ILogger<LibraryBook> logger, CancellationToken ct)
     {
         var reviewComment = input.ReviewComment?.Trim();
-        if (ValidateReview(input.Rating, reviewComment) is { } error) return error;
+        if (ValidateReview(input.Rating, reviewComment, input.StartDate, input.EndDate) is { } error) return error;
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
@@ -40,7 +40,8 @@ public static class ReadingHistoryHandler
                 book => new ReadingHistoryEntry
                 {
                     OwnerKey = ownerKey, WorkId = book.WorkId, EditionId = book.EditionId, Rating = input.Rating,
-                    ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment
+                    ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment,
+                    StartDate = input.StartDate, EndDate = input.EndDate
                 }, ct);
             return TypedResults.NoContent();
         }
@@ -63,7 +64,7 @@ public static class ReadingHistoryHandler
     {
         if (!LibraryEdition.IsValidEditionId(editionId)) return TypedResults.NotFound();
         var reviewComment = input.ReviewComment?.Trim();
-        if (ValidateReview(input.Rating, reviewComment) is { } error) return error;
+        if (ValidateReview(input.Rating, reviewComment, input.StartDate, input.EndDate) is { } error) return error;
 
         using var session = store.OpenAsyncSession();
         session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
@@ -73,6 +74,8 @@ public static class ReadingHistoryHandler
 
         entry.Rating = input.Rating;
         entry.ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment;
+        entry.StartDate = input.StartDate;
+        entry.EndDate = input.EndDate;
         try { await session.SaveChangesAsync(ct); }
         catch (ConcurrencyException)
         {
@@ -81,12 +84,14 @@ public static class ReadingHistoryHandler
         return TypedResults.NoContent();
     }
 
-    private static ProblemHttpResult? ValidateReview(decimal rating, string? reviewComment)
+    private static ProblemHttpResult? ValidateReview(decimal rating, string? reviewComment, DateOnly? startDate, DateOnly? endDate)
     {
         if (rating is < 1 or > 5 || rating % 0.5m != 0)
             return TypedResults.Problem(detail: "Choose a rating from 1 to 5 stars in half-star increments.", statusCode: 400);
         if (reviewComment?.Length > 2000)
             return TypedResults.Problem(detail: "Keep your review comment to 2,000 characters or fewer.", statusCode: 400);
+        if (startDate > endDate)
+            return TypedResults.Problem(detail: "The end date cannot be before the start date.", statusCode: 400);
         return null;
     }
 }

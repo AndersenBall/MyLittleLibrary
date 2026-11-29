@@ -216,9 +216,9 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
         </article>;
       }} />)}
     </div>}
-    {ratingTarget && <RatingDialog title={ratingTarget.title} onClose={() => setRatingTarget(null)} onSave={async (rating, reviewComment) => {
+    {ratingTarget && <RatingDialog title={ratingTarget.title} onClose={() => setRatingTarget(null)} onSave={async review => {
       const { workId, editionId } = ratingTarget;
-      await api.markBookAsRead(workId, editionId, rating, reviewComment);
+      await api.markBookAsRead(workId, editionId, review);
       setRead(current => new Set(current).add(editionId));
     }} />}
   </section>;

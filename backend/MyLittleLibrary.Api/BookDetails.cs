@@ -4,4 +4,6 @@ public sealed record BookDetails(
     bool InLibrary,
     bool IsRead,
     decimal? Rating,
-    string? ReviewComment);
+    string? ReviewComment,
+    DateOnly? StartDate,
+    DateOnly? EndDate);
