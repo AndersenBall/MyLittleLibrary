@@ -31,6 +31,7 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .button-danger { color: white; background: #953b2d; }
 .button-danger:hover:not(:disabled) { background: #762e24; }
 .button-added { color: #2d6851; background: #e2eee5; }
+.add-page-action { display: flex; justify-content: center; margin-top: 40px; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 34px 25px; }
 .book-card { min-width: 0; padding: 0; border: 0; color: inherit; background: none; text-align: left; }
 .book-card:focus-visible { outline: 3px solid #315c4d; outline-offset: 5px; border-radius: 5px; }
