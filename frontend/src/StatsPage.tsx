@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { LibraryApi } from './api';
@@ -49,11 +49,12 @@ const slides = ['finished', 'pages', 'shelf', 'months', 'genres'] as const;
 function StatsSlideshow({ stats }: { stats: Stats }) {
   const [index, setIndex] = useState(0);
   const slide = slides[index];
+  const advance = useCallback(() => setIndex(current => (current + 1) % slides.length), []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setIndex(current => (current + 1) % slides.length), slideDuration);
-    return () => window.clearInterval(timer);
-  }, []);
+    const timer = window.setTimeout(advance, slideDuration);
+    return () => window.clearTimeout(timer);
+  }, [advance, index]);
 
   useEffect(() => {
     const wakeLock = navigator.wakeLock;
@@ -87,7 +88,7 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   const peakMonth = Math.max(1, ...stats.booksReadByMonth);
   const peakGenre = stats.genres[0]?.count || 1;
 
-  return <section key={slide} className={`stat-slide stat-slide-${slide}`}>
+  return <><section key={slide} className={`stat-slide stat-slide-${slide}`}>
     {slide === 'months' ? <>
       <p className="stat-slide-kicker">Reading in {stats.year}</p>
       <h1>Reading by month</h1>
@@ -118,7 +119,7 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
       <p className="stat-slide-number">{number.format(metric[slide].value)}</p>
       <p className="stat-slide-note">{metric[slide].detail}</p>
     </>}
-  </section>;
+  </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
 function StatsSummary({ stats }: { stats: Stats }) {
