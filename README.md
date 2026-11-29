@@ -59,11 +59,14 @@ With Compose running, execute these from the repository root:
 
 ```sh
 docker compose exec frontend npm run typecheck
+docker compose exec frontend npm test
 docker compose exec frontend npm run build
 docker compose exec frontend npm run api:generate
 ```
 
 `api:generate` regenerates the checked-in Fetch client from `frontend/openapi.json`. When the API contract changes, run `docker compose exec frontend npm run api:refresh` to fetch the running API's Swagger document and regenerate the client. Commit the updated snapshot and generated files together.
+
+The StoryGraph import tests use a synthetic CSV fixture under `frontend/tests/fixtures/`. Keep personal exports out of Git. To regression-test the original attachment locally with Node 24, run `STORYGRAPH_PRIVATE_FIXTURE="$PWD/.git/info/storygraph.private.csv" npm --prefix frontend test` from the repository root. These tests stub the catalog and library APIs and never write to your library.
 
 ## Backend integration tests
 

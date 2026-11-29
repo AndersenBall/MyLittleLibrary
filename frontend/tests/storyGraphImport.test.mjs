@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { importStoryGraph, parseStoryGraph } from '../src/storyGraphImport.ts';
+
+const fixture = readFileSync(new URL('./fixtures/storygraph.csv', import.meta.url), 'utf8');
+const edition = (isbn, props = {}) => ({ editionId: `edition-${isbn}`, isbn13: [isbn], isbn10: [], ...props });
+const work = (editions) => [{ workId: 'work-id', editions }];
+
+async function run(rows, api, signal = new AbortController().signal) {
+  const results = [];
+  await importStoryGraph(rows, api, signal, result => results.push(result));
+  return results;
+}
+
+const never = () => assert.fail('Unexpected API request');
+
+test('parses a StoryGraph CSV with a BOM, CRLF, commas, escaped quotes, and multiline fields', () => {
+  const rows = parseStoryGraph(`\ufeff${fixture.replaceAll('\n', '\r\n')}`);
+  assert.equal(rows.length, 14);
+  assert.deepEqual(rows[0], {
+    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', rating: 3.5,
+  });
+  assert.equal(rows[11].rating, 2);
+  assert.equal(rows[10].rating, undefined);
+  assert.throws(() => parseStoryGraph('Title,Author\nA,B'), /Choose a StoryGraph CSV/);
+  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status\n"abc'), /ends inside/);
+  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status\nabc'), /different number of fields/);
+});
+
+test('uses search and the same add and read operations, skips ineligible rows, and keeps going after failures', async () => {
+  const calls = [];
+  const api = {
+    searchCatalog: async isbn => {
+      calls.push(`search:${isbn}`);
+      if (isbn === '9780544003415') return [];
+      if (isbn === '9780307474278') return work([edition('9780061120084')]);
+      if (isbn === '9780140328721') return work([edition(isbn, { isbn13: [], isbn10: ['0140328726'] })]);
+      return work([edition(isbn, { alreadyAdded: isbn === '9780439064873', alreadyRead: isbn === '9780743273565' })]);
+    },
+    getCatalogEditions: async (workId, offset) => {
+      assert.equal(workId, 'work-id');
+      calls.push(`page:${offset}`);
+      if (offset === 0) return { editions: [], nextOffset: 25 };
+      return { editions: [edition('9780307474278')], nextOffset: null };
+    },
+    addLibraryBook: async (workId, id) => {
+      calls.push(`add:${id}`);
+      assert.equal(workId, 'work-id');
+      if (id === 'edition-9780140449136') throw new Error('Write failed');
+    },
+    markBookAsRead: async (workId, id, review) => {
+      calls.push(`read:${id}`);
+      assert.equal(workId, 'work-id');
+      if (id === 'edition-9780679783268') throw new Error('Write failed');
+      assert.deepEqual(review, { rating: 3.5 });
+    },
+  };
+
+  const results = await run(parseStoryGraph(fixture), api);
+  assert.deepEqual(results.map(result => result.status), [
+    'markedRead', 'existing', 'audio', 'invalidIsbn', 'invalidIsbn', 'invalidIsbn', 'existing',
+    'failed', 'added', 'needsRating', 'needsRating', 'failed', 'readFailed', 'added',
+  ]);
+  assert.match(results[7].message, /No catalog edition matched/);
+  assert.match(results[11].message, /add this edition/);
+  assert.deepEqual(calls, [
+    'search:9780140328721', 'add:edition-9780140328721', 'read:edition-9780140328721',
+    'search:9780439064873', 'search:9780544003415', 'search:9780307474278', 'page:0', 'page:25',
+    'add:edition-9780307474278', 'search:9780451524935', 'add:edition-9780451524935',
+    'search:9780141439518', 'add:edition-9780141439518', 'search:9780140449136', 'add:edition-9780140449136',
+    'search:9780679783268', 'add:edition-9780679783268', 'read:edition-9780679783268',
+    'search:9780743273565', 'add:edition-9780743273565',
+  ]);
+});
+
+test('never adds an unrelated or ambiguous edition, and handles catalog errors per row', async () => {
+  const rows = parseStoryGraph(fixture);
+  const results = await run([rows[0], rows[6], rows[7]], {
+    searchCatalog: async isbn => {
+      if (isbn === rows[7].isbn) throw { status: 503 };
+      if (isbn === rows[6].isbn) return work([edition(isbn), edition(isbn, { editionId: 'other-match' })]);
+      return work([edition('9780061120084')]);
+    },
+    getCatalogEditions: async () => ({ editions: [edition('9780061120084')], nextOffset: null }),
+    addLibraryBook: never,
+    markBookAsRead: never,
+  });
+  assert.deepEqual(results.map(result => result.message), ['No catalog edition matched this ISBN.', 'More than one edition matched this ISBN.', 'Catalog lookup failed.']);
+});
+
+test('stops before starting another row after navigation or reload cancels the import', async () => {
+  const controller = new AbortController();
+  await assert.rejects(run(parseStoryGraph(fixture), {
+    searchCatalog: async () => { controller.abort(); return work([edition('9780140328721')]); },
+    getCatalogEditions: never,
+    addLibraryBook: never,
+    markBookAsRead: never,
+  }, controller.signal), { name: 'AbortError' });
+});
+
+const privateFixture = process.env.STORYGRAPH_PRIVATE_FIXTURE;
+test('parses the original export and filters it without real catalog requests or writes', { skip: !privateFixture }, async () => {
+  const rows = parseStoryGraph(readFileSync(privateFixture, 'utf8'));
+  const queries = new Set();
+  const results = await run(rows, {
+    searchCatalog: async isbn => { queries.add(isbn); return work([edition(isbn)]); },
+    getCatalogEditions: never,
+    addLibraryBook: async () => {},
+    markBookAsRead: async () => {},
+  });
+  assert.equal(results.length, 777);
+  assert.equal(results.filter(result => result.status === 'audio').length, 163);
+  assert.equal(results.filter(result => result.status === 'invalidIsbn').length, 143);
+  assert.equal(results.filter(result => result.status === 'added').length, 15);
+  assert.equal(results.filter(result => result.status === 'markedRead').length, 321);
+  assert.equal(results.filter(result => result.status === 'needsRating').length, 135);
+  assert.equal(queries.size, 471);
+});
