@@ -930,7 +930,6 @@
       "MarkBookAsReadRequest": {
         "required": [
           "editionId",
-          "rating",
           "workId"
         ],
         "type": "object",
@@ -943,7 +942,8 @@
           },
           "rating": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "reviewComment": {
             "type": "string",

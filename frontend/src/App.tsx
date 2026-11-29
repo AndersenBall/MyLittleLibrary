@@ -10,6 +10,7 @@ import {
 } from './api';
 import { RatingDialog, Stars } from './BookRating';
 import { BookDetailsDialog, type BookCollection } from './BookDetailsDialog';
+import ImportExportPage from './ImportExportPage';
 import { paths, routeForPath, type Route } from './routes';
 
 const StatsPage = lazy(() => import('./StatsPage'));
@@ -41,6 +42,7 @@ function Shell({ route, navigate, signOut, children }: { route: Route; navigate:
           <a className={route === 'read' ? 'active' : ''} aria-current={route === 'read' ? 'page' : undefined} href={paths.read} onClick={(event) => { event.preventDefault(); navigate('read'); }}>Read Books</a>
           <a className={route === 'stats' ? 'active' : ''} aria-current={route === 'stats' ? 'page' : undefined} href={paths.stats} onClick={(event) => { event.preventDefault(); navigate('stats'); }}>Stats</a>
           <a className={route === 'add' ? 'active' : ''} aria-current={route === 'add' ? 'page' : undefined} href={paths.add} onClick={(event) => { event.preventDefault(); navigate('add'); }}>Add Books</a>
+          <a className={route === 'importExport' ? 'active' : ''} aria-current={route === 'importExport' ? 'page' : undefined} href={paths.importExport} onClick={(event) => { event.preventDefault(); navigate('importExport'); }}>Import / Export</a>
           {signOut && <button className="button button-secondary" type="button" onClick={signOut}>Sign out</button>}
         </nav>
       </header>
@@ -235,6 +237,7 @@ export default function App({ api, signOut }: { api: LibraryApi; signOut?: () =>
   return <Shell route={route} navigate={navigate} signOut={signOut}>
     {route === 'stats' ? <Suspense fallback={<div className="page" role="status">Loading Stats…</div>}><StatsPage api={api} /></Suspense>
       : route === 'add' ? <AddBooks navigate={navigate} api={api} />
+      : route === 'importExport' ? <ImportExportPage api={api} />
       : <Gallery key={route} readingHistory={route === 'read'} navigate={navigate} api={api} />}
   </Shell>;
 }

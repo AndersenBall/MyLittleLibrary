@@ -18,7 +18,7 @@ public sealed class MarkBookAsReadRequest
 {
     public required string WorkId { get; init; }
     public required string EditionId { get; init; }
-    public required decimal Rating { get; init; }
+    public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? EndDate { get; init; }

@@ -1,0 +1,16 @@
+Title,Authors,ISBN/UID,Format,Read Status,Star Rating,Review
+"An example, with ""quotes""",Example Author,9780140328721,paperback,read,3.5,"First line
+Second line"
+Different ISBN for the same edition,,0140328726,paperback,read,4,
+Audio example,,9780061120084,audio,read,5,
+Missing ISBN,, ,hardcover,read,5,
+StoryGraph UID,,B000FAKE00,digital,read,5,
+Incorrect checksum,,9780061120085,hardcover,read,5,
+Already in library,,9780439064873,hardcover,read,5,
+Unknown ISBN,,9780544003415,digital,read,1,
+Looking for a later page,,9780307474278,paperback,to-read,,
+Unrated,,9780451524935,hardcover,read,,
+Quarter-star rating,,9780141439518,hardcover,read,3.75,
+Add fails,,9780140449136,hardcover,read,2,
+Mark as read fails,,9780679783268,hardcover,read,4,
+Already read but not in library,,9780743273565,paperback,read,3,

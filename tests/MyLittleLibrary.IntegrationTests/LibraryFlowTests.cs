@@ -329,8 +329,6 @@ public sealed class LibraryFlowTests
     public async Task MarkAsReadRejectsInvalidSelectionsAndLeavesNoWritesOnProviderFailure()
     {
         await using var api = new ApiScenario();
-        using var missingRating = await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, missingRating.StatusCode);
         using var longReview = await MarkReadAsync(api.Client, EditionId, reviewComment: new string('x', 2001));
         Assert.Equal(HttpStatusCode.BadRequest, longReview.StatusCode);
         foreach (var rating in new[] { 0.5m, 3.25m, 5.5m })
@@ -357,22 +355,38 @@ public sealed class LibraryFlowTests
         Assert.Equal(0, await DocumentCountAsync(api));
     }
 
-    [Fact]
-    public async Task ReadGalleryShowsExistingEntriesWithoutInventingRatings()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MarkAsReadAcceptsOmittedOrNullRatingAndCanBeRatedLater(bool includeRating)
     {
         await using var api = new ApiScenario(useLocalIdentity: true);
         await AddAsync(api.Client, EditionId);
+        var endDate = new DateOnly(2026, 1, 20);
+        using var marked = includeRating
+            ? await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, rating = (decimal?)null, endDate }, Ct)
+            : await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, endDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+
         using (var session = api.Store.OpenAsyncSession())
         {
             var shelf = Assert.Single(await session.Advanced.LoadStartingWithAsync<LibraryEntry>("LibraryEntries/", token: Ct));
-            await session.StoreAsync(new ReadingHistoryEntry { OwnerKey = shelf.OwnerKey, WorkId = WorkId, EditionId = EditionId },
-                ReadingHistoryEntry.DocumentId(shelf.OwnerKey, EditionId), Ct);
-            await session.SaveChangesAsync(Ct);
+            var entry = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(shelf.OwnerKey, EditionId), Ct);
+            Assert.NotNull(entry);
+            Assert.Null(entry.Rating);
+            Assert.Equal(endDate, entry.EndDate);
         }
-
         var book = Assert.Single(await ReadBooksAsync(api.Client));
         Assert.Equal(EditionId, book.EditionId);
         Assert.Null(book.Rating);
+        var details = await DetailsAsync(api.Client, EditionId);
+        Assert.True(details.InLibrary);
+        Assert.True(details.IsRead);
+        Assert.Null(details.Rating);
+
+        using var rated = await api.Client.PutAsJsonAsync($"{ReadingHistoryPath}/{EditionId}/review", new { rating = 4.5m, endDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, rated.StatusCode);
+        Assert.Equal(4.5m, Assert.Single(await ReadBooksAsync(api.Client)).Rating);
     }
 
     [Fact]
