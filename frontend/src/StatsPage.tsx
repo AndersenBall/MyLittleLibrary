@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { LibraryApi } from './api';
+import { paths } from './routes';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
 const months = Array.from({ length: 12 }, (_, index) => monthFormat.format(new Date(Date.UTC(2000, index, 1))));
@@ -8,7 +10,7 @@ const number = new Intl.NumberFormat();
 const genreLimit = 8;
 type Stats = Awaited<ReturnType<LibraryApi['getStats']>>;
 
-export default function StatsPage({ api }: { api: LibraryApi }) {
+export default function StatsPage({ api, slideshow = false }: { api: LibraryApi; slideshow?: boolean }) {
   const [stats, setStats] = useState<Stats>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -23,11 +25,101 @@ export default function StatsPage({ api }: { api: LibraryApi }) {
     return () => controller.abort();
   }, [api, attempt]);
 
+  const status = failed ? <div className="status-panel error" role="alert">
+    <strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Retry</button>
+  </div> : <div className="status-panel" role="status"><span className="spinner" />Loading your stats…</div>;
+
+  if (slideshow) return <main className="stats-slideshow">
+    {createPortal(<link rel="manifest" href="/stats-slideshow.webmanifest" />, document.head)}
+    {stats ? <StatsSlideshow stats={stats} /> : status}
+  </main>;
+
   return <section className="page stats-page">
-    <div className="page-heading compact"><div><p className="eyebrow">Your reading life</p><h1>Stats</h1><p className="lede">See what you’ve read this year and what’s on your shelf.</p></div></div>
-    {failed ? <div className="status-panel error" role="alert"><strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Retry</button></div>
-      : stats ? <StatsSummary stats={stats} /> : <div className="status-panel" role="status"><span className="spinner" />Loading your stats…</div>}
+    <div className="page-heading compact">
+      <div><p className="eyebrow">Your reading life</p><h1>Stats</h1><p className="lede">See what you’ve read this year and what’s on your shelf.</p></div>
+      <a className="button button-primary stats-slideshow-link" href={paths.statsSlideshow}>Play slideshow</a>
+    </div>
+    {stats ? <StatsSummary stats={stats} /> : status}
   </section>;
+}
+
+const slideDuration = 8000;
+const slides = ['finished', 'pages', 'shelf', 'months', 'genres'] as const;
+
+function StatsSlideshow({ stats }: { stats: Stats }) {
+  const [index, setIndex] = useState(0);
+  const slide = slides[index];
+  const advance = useCallback(() => setIndex(current => (current + 1) % slides.length), []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(advance, slideDuration);
+    return () => window.clearTimeout(timer);
+  }, [advance, index]);
+
+  useEffect(() => {
+    const wakeLock = navigator.wakeLock;
+    if (!wakeLock) return;
+    let active = true;
+    let lock: WakeLockSentinel | undefined;
+    async function keepScreenOn() {
+      if (document.hidden || (lock && !lock.released)) return;
+      try {
+        const next = await wakeLock.request('screen');
+        if (!active || document.hidden || (lock && !lock.released)) await next.release();
+        else lock = next;
+      } catch {
+        // The slideshow still runs if the device declines the wake lock.
+      }
+    }
+    void keepScreenOn();
+    document.addEventListener('visibilitychange', keepScreenOn);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', keepScreenOn);
+      if (lock && !lock.released) void lock.release().catch(() => {});
+    };
+  }, []);
+
+  const metric = {
+    finished: { label: 'Books finished', value: stats.booksRead, detail: `Reading in ${stats.year}`, mark: '✦' },
+    pages: { label: 'Pages read', value: stats.pagesRead, detail: `Finished books with known page counts in ${stats.year}`, mark: '❧' },
+    shelf: { label: 'Books on your shelf', value: stats.libraryBooks, detail: 'Your library', mark: '✧' },
+  };
+  const peakMonth = Math.max(1, ...stats.booksReadByMonth);
+  const peakGenre = stats.genres[0]?.count || 1;
+
+  return <><section key={slide} className={`stat-slide stat-slide-${slide}`}>
+    {slide === 'months' ? <>
+      <p className="stat-slide-kicker">Reading in {stats.year}</p>
+      <h1>Reading by month</h1>
+      {stats.booksRead > 0 ? <ol className="stat-months-chart" role="list" aria-label="Books finished each month">
+        {stats.booksReadByMonth.map((count, month) => <li key={month}>
+          <span className="stat-month-label">{months[month]}</span>
+          <span className="stat-month-track">
+            <span className="stat-month-count">{number.format(count)}</span>
+            <span className="stat-month-bar" aria-hidden="true" style={{ height: `${count / peakMonth * 100}%` }} />
+          </span>
+        </li>)}
+      </ol> : <p className="stat-slide-note">No books with a finish date this year yet.</p>}
+    </> : slide === 'genres' ? <>
+      <p className="stat-slide-kicker">Your library</p>
+      <h1>Top genres</h1>
+      {stats.genres.length > 0 ? <>
+        <ol className="stat-genres-chart" role="list" aria-label="Books on your shelf by genre">
+          {stats.genres.slice(0, 5).map(({ name, count }) => <li key={name}>
+            <span>{name}</span><strong>{number.format(count)}</strong>
+            <span className="stat-genre-track" aria-hidden="true"><span style={{ width: `${count / peakGenre * 100}%` }} /></span>
+          </li>)}
+        </ol>
+        <p className="stat-slide-note">A book can count toward more than one genre.</p>
+      </> : <p className="stat-slide-note">{stats.libraryBooks ? 'None of your shelf books have genre tags yet.' : 'Add books to your library to see its genres here.'}</p>}
+    </> : <>
+      <span className="stat-slide-mark" aria-hidden="true">{metric[slide].mark}</span>
+      <h1>{metric[slide].label}</h1>
+      <p className="stat-slide-number">{number.format(metric[slide].value)}</p>
+      <p className="stat-slide-note">{metric[slide].detail}</p>
+    </>}
+  </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
 function StatsSummary({ stats }: { stats: Stats }) {

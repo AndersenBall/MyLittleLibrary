@@ -1,0 +1,9 @@
+{
+  "name": "My Little Library Stats",
+  "short_name": "Library Stats",
+  "start_url": "/stats/slideshow",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#193c34",
+  "theme_color": "#193c34"
+}

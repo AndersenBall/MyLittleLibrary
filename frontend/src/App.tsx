@@ -231,6 +231,7 @@ export default function App({ api, signOut }: { api: LibraryApi; signOut?: () =>
   const [route, setRoute] = useState<Route>(routeFromLocation);
   useEffect(() => { const onPop = () => setRoute(routeFromLocation()); window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
   const navigate = useCallback((next: Route) => { const path = paths[next]; if (window.location.pathname !== path) window.history.pushState({}, '', path); setRoute(next); window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
+  if (route === 'statsSlideshow') return <Suspense fallback={<main className="stats-slideshow" role="status">Loading your stats…</main>}><StatsPage api={api} slideshow /></Suspense>;
   return <Shell route={route} navigate={navigate} signOut={signOut}>
     {route === 'stats' ? <Suspense fallback={<div className="page" role="status">Loading Stats…</div>}><StatsPage api={api} /></Suspense>
       : route === 'add' ? <AddBooks navigate={navigate} api={api} />
