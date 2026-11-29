@@ -84,6 +84,10 @@ readingHistory.MapPut("/books/{editionId}/review", ReadingHistoryHandler.UpdateR
     .ProducesProblem(StatusCodes.Status409Conflict)
     .Produces(StatusCodes.Status415UnsupportedMediaType);
 
+api.MapGet("/stats", StatsHandler.GetStats)
+    .WithName("getLibraryStats")
+    .WithTags("Stats");
+
 app.Run();
 
 public partial class Program { }

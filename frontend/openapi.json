@@ -471,6 +471,26 @@
           }
         }
       }
+    },
+    "/api/stats": {
+      "get": {
+        "tags": [
+          "Stats"
+        ],
+        "operationId": "getLibraryStats",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStats"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -687,6 +707,23 @@
         },
         "additionalProperties": false
       },
+      "GenreCount": {
+        "required": [
+          "count",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "HttpValidationProblemDetails": {
         "required": [
           "errors"
@@ -837,6 +874,59 @@
         },
         "additionalProperties": false
       },
+      "LibraryStats": {
+        "required": [
+          "booksRead",
+          "booksReadByMonth",
+          "booksWithoutFinishDate",
+          "booksWithoutGenres",
+          "genres",
+          "libraryBooks",
+          "pagesRead",
+          "year"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "booksRead": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pagesRead": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "libraryBooks": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "booksWithoutFinishDate": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "booksReadByMonth": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "booksWithoutGenres": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCount"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "MarkBookAsReadRequest": {
         "required": [
           "editionId",
@@ -982,6 +1072,9 @@
     },
     {
       "name": "Reading History"
+    },
+    {
+      "name": "Stats"
     }
   ]
 }
