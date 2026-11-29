@@ -40,15 +40,15 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     counts[status] = (counts[status] ?? 0) + 1;
     return counts;
   }, {});
-  const added = (counts.added ?? 0) + (counts.markedRead ?? 0) + (counts.needsRating ?? 0) + (counts.readFailed ?? 0);
-  const issues = complete ? results.filter(({ status }) => status === 'failed' || status === 'needsRating' || status === 'readFailed') : [];
+  const added = (counts.added ?? 0) + (counts.markedRead ?? 0) + (counts.readFailed ?? 0);
+  const issues = complete ? results.filter(({ status }) => status === 'failed' || status === 'readFailed') : [];
 
   return <section className="page import-page">
     <div className="page-heading compact"><div><p className="eyebrow">Move your books</p><h1>Import / Export</h1><p className="lede">Bring your books from StoryGraph into My Little Library.</p></div></div>
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
       <p>Books are matched by ISBN. Audiobooks, rows without a valid ISBN, and editions already in your library are skipped.</p>
-      <p>Newly added books marked as finished also go to Read Books if they have a supported rating (1–5 stars in half-star increments).</p>
+      <p>Newly added books marked as finished also go to Read Books, even without a rating. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
         setFile(event.target.files?.[0] ?? null); setTotal(0); setResults([]); setError('');
@@ -67,8 +67,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
         {issues.length > 0 && <details>
           <summary>{issues.length} rows need attention</summary>
           <ul>{issues.map(({ title, isbn, status, message }, index) => <li key={index}>
-            <strong>{title || isbn}</strong>{title && ` (ISBN ${isbn})`}: {status === 'needsRating'
-              ? 'Added to the library only. No supported rating was provided.' : status === 'readFailed'
+            <strong>{title || isbn}</strong>{title && ` (ISBN ${isbn})`}: {status === 'readFailed'
               ? 'Added to the library, but couldn’t mark as read.' : message}
           </li>)}</ul>
         </details>}

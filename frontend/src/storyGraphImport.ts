@@ -1,7 +1,7 @@
 import type { CatalogEdition, CatalogWork, LibraryApi } from './api';
 
-type StoryGraphRow = { title: string; format: string; isbn: string; status: string; rating?: number };
-type ImportStatus = 'added' | 'markedRead' | 'needsRating' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'failed';
+type StoryGraphRow = { title: string; format: string; isbn: string; status: string; rating: number | null };
+type ImportStatus = 'added' | 'markedRead' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'failed';
 export type ImportResult = { title: string; isbn: string; status: ImportStatus; message?: string };
 
 // Canonicalize ISBN-10 to its ISBN-13 equivalent after validating the checksum.
@@ -70,7 +70,7 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
       isbn: fields[isbnColumn].trim(),
       format: fields[formatColumn].trim().toLowerCase(),
       status: fields[statusColumn].trim().toLowerCase(),
-      rating: rating >= 1 && rating <= 5 && Number.isInteger(rating * 2) ? rating : undefined,
+      rating: rating >= 1 && rating <= 5 && Number.isInteger(rating * 2) ? rating : null,
     };
   });
 }
@@ -127,8 +127,6 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     handledEditions.add(edition.editionId);
     if (existing) return 'existing';
     if (row.status !== 'read' || edition.alreadyRead) return 'added';
-    if (row.rating === undefined) return 'needsRating';
-
     try { await api.markBookAsRead(workId, edition.editionId, { rating: row.rating }, signal); }
     catch { return 'readFailed'; }
     return 'markedRead';

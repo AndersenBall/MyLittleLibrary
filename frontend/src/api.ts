@@ -1,5 +1,5 @@
 import { createClient } from './api/generated/client';
-import type { UpdateBookReviewRequest } from './api/generated/types.gen';
+import type { MarkBookAsReadRequest, UpdateBookReviewRequest } from './api/generated/types.gen';
 import { addLibraryBook as add, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './api/generated/sdk.gen';
 export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './api/generated/types.gen';
 export type BookReview = UpdateBookReviewRequest;
@@ -33,7 +33,7 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async addLibraryBook(workId: string, editionId: string, signal?: AbortSignal) {
       return (await add({ client, body: { workId, editionId }, signal, throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, editionId: string, review: BookReview, signal?: AbortSignal) {
+    async markBookAsRead(workId: string, editionId: string, review: Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>, signal?: AbortSignal) {
       await markRead({ client, body: { workId, editionId, ...review }, signal, throwOnError: true });
     },
     async removeLibraryBook(editionId: string) {

@@ -111,7 +111,7 @@ export type LibraryStats = {
 export type MarkBookAsReadRequest = {
     workId: string;
     editionId: string;
-    rating: number;
+    rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
     endDate?: string | null;

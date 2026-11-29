@@ -84,9 +84,9 @@ public static class ReadingHistoryHandler
         return TypedResults.NoContent();
     }
 
-    private static ProblemHttpResult? ValidateReview(decimal rating, string? reviewComment, DateOnly? startDate, DateOnly? endDate)
+    private static ProblemHttpResult? ValidateReview(decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? endDate)
     {
-        if (rating is < 1 or > 5 || rating % 0.5m != 0)
+        if (rating is { } stars && (stars is < 1 or > 5 || stars % 0.5m != 0))
             return TypedResults.Problem(detail: "Choose a rating from 1 to 5 stars in half-star increments.", statusCode: 400);
         if (reviewComment?.Length > 2000)
             return TypedResults.Problem(detail: "Keep your review comment to 2,000 characters or fewer.", statusCode: 400);
