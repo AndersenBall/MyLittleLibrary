@@ -16,7 +16,7 @@ export function Stars({ rating }: { rating: number }) {
 export function RatingDialog({ title, initialReview, onClose, onSave }: {
   title: string;
   initialReview?: { rating?: number | null; reviewComment?: string | null };
-  onClose: (saved: boolean) => void;
+  onClose: () => void;
   onSave: (rating: number, reviewComment?: string) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -32,20 +32,20 @@ export function RatingDialog({ title, initialReview, onClose, onSave }: {
     return () => element.close();
   }, []);
 
-  function close(saved: boolean) {
+  function close() {
     dialog.current?.close();
-    onClose(saved);
+    onClose();
   }
 
   return <dialog ref={dialog} className="rating-dialog" aria-labelledby="rating-title" onCancel={event => {
     event.preventDefault();
-    if (!saving) close(false);
+    if (!saving) close();
   }}>
     <form onSubmit={async event => {
       event.preventDefault();
       if (rating === undefined || saving) return;
       setSaving(true); setError('');
-      try { await onSave(rating, reviewComment.trim() || undefined); close(true); }
+      try { await onSave(rating, reviewComment.trim() || undefined); close(); }
       catch (error) {
         setError(apiMessage(error, editing ? 'Couldn’t save your review. Please try again.' : 'Couldn’t mark this book as read. Please try again.'));
         setSaving(false);
@@ -71,7 +71,7 @@ export function RatingDialog({ title, initialReview, onClose, onSave }: {
       </label>
       {error && <p className="form-message" role="alert">{error}</p>}
       <div className="rating-actions">
-        <button className="button button-secondary" type="button" disabled={saving} onClick={() => close(false)}>Cancel</button>
+        <button className="button button-secondary" type="button" disabled={saving} onClick={close}>Cancel</button>
         <button className="button button-primary" type="submit" disabled={rating === undefined || saving}>{saving ? 'Saving…' : editing ? 'Save review' : 'Mark as read'}</button>
       </div>
     </form>
