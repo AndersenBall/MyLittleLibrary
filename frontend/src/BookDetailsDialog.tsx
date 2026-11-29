@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiMessage, type BookDetails, type LibraryApi } from './api';
-import { Stars } from './BookRating';
+import { RatingDialog, Stars } from './BookRating';
 
-export function BookDetailsDialog({ editionId, title, api, onClose }: { editionId: string; title: string; api: LibraryApi; onClose: () => void }) {
+export type BookCollection = 'library' | 'read books';
+
+type BookAction =
+  | { kind: 'details' | 'menu' | 'edit' }
+  | { kind: 'remove'; target: BookCollection; pending?: boolean; error?: string };
+
+export function BookDetailsDialog({ editionId, title, api, collection, onClose, onRemove, onReviewChange }: {
+  editionId: string;
+  title: string;
+  api: LibraryApi;
+  collection: BookCollection;
+  onClose: () => void;
+  onRemove: () => void;
+  onReviewChange: (rating: number) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const actionsButton = useRef<HTMLButtonElement>(null);
   const [details, setDetails] = useState<BookDetails>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [summary, setSummary] = useState<'work' | 'edition'>('work');
+  const [action, setAction] = useState<BookAction>({ kind: 'details' });
+  const actionsOpen = action.kind === 'menu';
+  const removing = action.kind === 'remove' && action.pending === true;
 
   useEffect(() => {
     const element = dialog.current!;
@@ -29,13 +48,77 @@ export function BookDetailsDialog({ editionId, title, api, onClose }: { editionI
     dialog.current?.close();
     onClose();
   }
+  function dismissAction() {
+    setAction({ kind: 'details' });
+    actionsButton.current?.focus();
+  }
+  async function remove() {
+    if (!details || action.kind !== 'remove' || action.pending) return;
+    const { target } = action;
+    setAction({ kind: 'remove', target, pending: true });
+    try {
+      if (target === 'library') await api.removeLibraryBook(editionId);
+      else await api.removeReadBook(editionId);
+      if (target === collection) {
+        close();
+        onRemove();
+      } else {
+        setDetails(target === 'library' ? { ...details, inLibrary: false }
+          : { ...details, isRead: false, rating: null, reviewComment: null });
+        setAction({ kind: 'details' });
+        closeButton.current?.focus();
+      }
+    } catch (error) {
+      setAction({ kind: 'remove', target, error: apiMessage(error, 'Couldn’t remove this book. Please try again.') });
+    }
+  }
 
-  return <dialog ref={dialog} className="rating-dialog book-details-dialog" aria-labelledby="book-details-title" onCancel={event => { event.preventDefault(); close(); }}>
-    <h2 id="book-details-title">{title}</h2>
+  return <><dialog ref={dialog} className="rating-dialog book-details-dialog" aria-labelledby="book-details-title" onCancel={event => {
+    event.preventDefault();
+    if (action.kind === 'edit' || removing) return;
+    if (action.kind === 'details') close();
+    else dismissAction();
+  }}>
+    <header className="book-details-header">
+      <h2 id="book-details-title">{title}</h2>
+      <div className="book-details-controls" onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setAction(current => current.kind === 'menu' ? { kind: 'details' } : current);
+        }
+      }}>
+        {(details?.inLibrary || details?.isRead) && <>
+          <button ref={actionsButton} className="button button-secondary book-details-icon" type="button" aria-label="Book actions" aria-expanded={actionsOpen} aria-controls="book-details-actions" disabled={removing} onClick={() => setAction({ kind: actionsOpen ? 'details' : 'menu' })}>⋯</button>
+          <div id="book-details-actions" className="book-details-menu" hidden={!actionsOpen}>
+            {details.inLibrary && <button className="button button-secondary" type="button" onClick={() => setAction({ kind: 'remove', target: 'library' })}>Remove from My Library</button>}
+            {details.isRead && <button className="button button-secondary" type="button" onClick={() => setAction({ kind: 'remove', target: 'read books' })}>Remove from Read Books</button>}
+          </div>
+        </>}
+        <button ref={closeButton} className="button button-secondary book-details-icon" type="button" aria-label="Close book details" aria-disabled={removing} onClick={() => { if (!removing) close(); }}>×</button>
+      </div>
+    </header>
+    {action.kind === 'remove' && <section key={action.target} className="remove-confirmation" aria-labelledby="remove-book-title">
+      <h3 id="remove-book-title">Remove from {action.target === 'library' ? 'My Library' : 'Read Books'}?</h3>
+      <p>{action.target === 'read books'
+        ? 'This removes your rating and review comment. It won’t remove the book from your library.'
+        : 'This won’t remove the book from your read books or delete your review.'}</p>
+      {action.error && <p className="form-message" role="alert">{action.error}</p>}
+      <div className="rating-actions">
+        <button autoFocus className="button button-secondary" type="button" disabled={removing} onClick={dismissAction}>Cancel</button>
+        <button className="button button-danger" type="button" disabled={removing} onClick={() => void remove()}>{removing ? 'Removing…' : 'Confirm removal'}</button>
+      </div>
+    </section>}
     {!details && !error && <p role="status">Loading book details…</p>}
     {error && <div role="alert"><p className="form-message">{error}</p><button className="button button-secondary" type="button" onClick={() => setAttempt(current => current + 1)}>Retry</button></div>}
     {details && <>
       <p className="book-details-author">{details.work.authors.join(', ') || 'Unknown author'}</p>
+      <dl className="book-details-list">
+        <dt>In your library</dt><dd>{details.inLibrary ? 'Yes' : 'No'}</dd>
+        <dt>Read</dt><dd>{details.isRead ? 'Yes' : 'No'}</dd>
+        <dt>Rating</dt><dd className="book-details-rating">
+          {details.rating == null ? 'Not rated' : <Stars rating={details.rating} />}
+          {details.isRead && <><span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={removing} onClick={() => setAction({ kind: 'edit' })}>Edit review</button></>}
+        </dd>
+      </dl>
       <p className="book-details-pages">{details.edition.pageCount == null ? 'Page count not available' : `${details.edition.pageCount} pages`}</p>
       <div className="summary-heading">
         <button className="button button-secondary summary-toggle" type="button" onClick={() => setSummary(current => current === 'work' ? 'edition' : 'work')} aria-label={`Show ${summary === 'work' ? 'edition' : 'book'} summary`} aria-controls="book-summary">↔</button>
@@ -53,13 +136,12 @@ export function BookDetailsDialog({ editionId, title, api, onClose }: { editionI
         <dt>ISBN-10</dt><dd>{value(details.edition.isbn10)}</dd>
         <dt>ISBN-13</dt><dd>{value(details.edition.isbn13)}</dd>
       </dl>
-      <dl className="book-details-list">
-        <dt>In your library</dt><dd>{details.inLibrary ? 'Yes' : 'No'}</dd>
-        <dt>Read</dt><dd>{details.isRead ? 'Yes' : 'No'}</dd>
-        <dt>Rating</dt><dd>{details.rating == null ? 'Not rated' : <><Stars rating={details.rating} /> {details.rating} out of 5</>}</dd>
-        {details.reviewComment && <><dt>Your review</dt><dd className="review-text">{details.reviewComment}</dd></>}
-      </dl>
+      {details.reviewComment && <dl className="book-details-list"><dt>Your review</dt><dd className="review-text">{details.reviewComment}</dd></dl>}
     </>}
-    <div className="rating-actions"><button className="button button-secondary" type="button" onClick={close}>Close</button></div>
-  </dialog>;
+  </dialog>
+  {action.kind === 'edit' && details && <RatingDialog title={title} initialReview={details} onClose={() => setAction({ kind: 'details' })} onSave={async (rating, reviewComment) => {
+    await api.updateBookReview(editionId, rating, reviewComment);
+    setDetails({ ...details, rating, reviewComment: reviewComment ?? null });
+    onReviewChange(rating);
+  }} />}</>;
 }

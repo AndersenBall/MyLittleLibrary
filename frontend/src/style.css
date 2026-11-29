@@ -28,6 +28,8 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .button-primary { color: white; background: #2f5b4b; box-shadow: 0 5px 13px rgba(45,88,72,.15); }
 .button-primary:hover:not(:disabled) { background: #234b3d; }
 .button-secondary { color: #315c4d; background: #e9f0eb; }
+.button-danger { color: white; background: #953b2d; }
+.button-danger:hover:not(:disabled) { background: #762e24; }
 .button-added { color: #2d6851; background: #e2eee5; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 34px 25px; }
 .book-card { min-width: 0; padding: 0; border: 0; color: inherit; background: none; text-align: left; }
@@ -66,8 +68,20 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .review-comment textarea { font: inherit; color: inherit; padding: 8px; border: 1px solid #b8c3ba; border-radius: 6px; resize: vertical; }
 .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rating-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.book-details-dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 32px); }
+.book-details-dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 32px); padding-top: 0; }
+.book-details-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: start; gap: 12px; padding-top: 24px; background: #fbfbf8; }
+.book-details-header h2 { min-width: 0; overflow-wrap: anywhere; }
+.book-details-controls { position: relative; display: flex; gap: 6px; }
+.book-details-icon { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; font-size: 1.2rem; line-height: 1; }
+.book-details-icon[aria-disabled='true'] { cursor: not-allowed; opacity: .68; }
+.book-details-menu { position: absolute; top: calc(100% + 6px); right: 0; padding: 6px; border: 1px solid #e6e5dd; border-radius: 8px; background: #fbfbf8; box-shadow: 0 8px 24px rgba(35,53,47,.18); }
+.book-details-menu:not([hidden]) { display: grid; gap: 4px; }
+.book-details-menu .button { text-align: left; }
+.book-details-rating { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.book-details-rating .button { padding: 4px 8px; }
 .book-details-dialog h3 { margin: 22px 0 10px; }
+.remove-confirmation { margin: 0 0 16px; padding: 12px; border: 1px solid #e3c9bf; border-radius: 8px; }
+.book-details-dialog .remove-confirmation h3 { margin: 0; }
 .book-details-author { margin: 0; color: #52655b; }
 .book-details-pages { margin: 4px 0 0; color: #74807a; font-size: .86rem; }
 .summary-heading { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
