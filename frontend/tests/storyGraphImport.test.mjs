@@ -99,6 +99,31 @@ test('stops before starting another row after navigation or reload cancels the i
   }, controller.signal), { name: 'AbortError' });
 });
 
+test('forwards cancellation to writes and stops even if an in-flight write completes', async () => {
+  const rows = parseStoryGraph(fixture).slice(0, 1);
+  for (const cancelDuring of ['add', 'read']) {
+    const controller = new AbortController();
+    const calls = [];
+    const api = {
+      searchCatalog: async isbn => work([edition(isbn)]),
+      getCatalogEditions: never,
+      addLibraryBook: async (_workId, _editionId, signal) => {
+        calls.push(['add', signal]);
+        if (cancelDuring === 'add') controller.abort();
+      },
+      markBookAsRead: async (_workId, _editionId, _review, signal) => {
+        calls.push(['read', signal]);
+        controller.abort();
+      },
+    };
+    const results = [];
+    await assert.rejects(importStoryGraph(rows, api, controller.signal, result => results.push(result)), { name: 'AbortError' });
+    assert.deepEqual(calls.map(([call]) => call), cancelDuring === 'add' ? ['add'] : ['add', 'read']);
+    assert.ok(calls.every(([, signal]) => signal === controller.signal));
+    assert.deepEqual(results, []);
+  }
+});
+
 const privateFixture = process.env.STORYGRAPH_PRIVATE_FIXTURE;
 test('parses the original export and filters it without real catalog requests or writes', { skip: !privateFixture }, async () => {
   const rows = parseStoryGraph(readFileSync(privateFixture, 'utf8'));

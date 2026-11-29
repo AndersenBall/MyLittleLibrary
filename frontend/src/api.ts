@@ -30,11 +30,11 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async getBookDetails(editionId: string, signal?: AbortSignal) {
       return (await details({ client, path: { editionId }, signal, throwOnError: true })).data;
     },
-    async addLibraryBook(workId: string, editionId: string) {
-      return (await add({ client, body: { workId, editionId }, throwOnError: true })).data;
+    async addLibraryBook(workId: string, editionId: string, signal?: AbortSignal) {
+      return (await add({ client, body: { workId, editionId }, signal, throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, editionId: string, review: BookReview) {
-      await markRead({ client, body: { workId, editionId, ...review }, throwOnError: true });
+    async markBookAsRead(workId: string, editionId: string, review: BookReview, signal?: AbortSignal) {
+      await markRead({ client, body: { workId, editionId, ...review }, signal, throwOnError: true });
     },
     async removeLibraryBook(editionId: string) {
       await removeLibraryBook({ client, path: { editionId }, throwOnError: true });

@@ -86,7 +86,7 @@ async function findEdition(api: LibraryApi, query: string, canonical: string, si
     }
   }
   for (const work of works) collect(work, work.editions);
-  // Browse only if the search projection omitted the matching edition.
+  // Prefer the search projection; browse only when it contains no exact ISBN match.
   if (matches.size === 0) {
     for (const work of works) {
       let offset = 0;
@@ -119,16 +119,17 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     const { workId, edition } = match;
     const existing = edition.alreadyAdded || handledEditions.has(edition.editionId);
     if (!existing) {
-      try { await api.addLibraryBook(workId, edition.editionId); }
+      try { await api.addLibraryBook(workId, edition.editionId, signal); }
       catch { throw new Error('Couldn’t add this edition to the library.'); }
     }
+    signal.throwIfAborted();
     handledIsbns.add(canonical);
     handledEditions.add(edition.editionId);
     if (existing) return 'existing';
     if (row.status !== 'read' || edition.alreadyRead) return 'added';
     if (row.rating === undefined) return 'needsRating';
 
-    try { await api.markBookAsRead(workId, edition.editionId, { rating: row.rating }); }
+    try { await api.markBookAsRead(workId, edition.editionId, { rating: row.rating }, signal); }
     catch { return 'readFailed'; }
     return 'markedRead';
   }
@@ -137,12 +138,13 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   for (const row of rows) {
     signal.throwIfAborted();
     const { title, isbn } = row;
+    let result: ImportResult;
     try {
-      const status = await importRow(row);
-      onResult({ title, isbn, status });
+      result = { title, isbn, status: await importRow(row) };
     } catch (error) {
-      signal.throwIfAborted();
-      onResult({ title, isbn, status: 'failed', message: error instanceof Error ? error.message : 'Catalog lookup failed.' });
+      result = { title, isbn, status: 'failed', message: error instanceof Error ? error.message : 'Catalog lookup failed.' };
     }
+    signal.throwIfAborted();
+    onResult(result);
   }
 }
