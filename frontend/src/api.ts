@@ -1,6 +1,8 @@
 import { createClient } from './api/generated/client';
+import type { UpdateBookReviewRequest } from './api/generated/types.gen';
 import { addLibraryBook as add, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './api/generated/sdk.gen';
 export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './api/generated/types.gen';
+export type BookReview = UpdateBookReviewRequest;
 
 export function createLibraryApi(getAccessToken?: () => Promise<string>) {
   const client = createClient({ baseUrl: window.location.origin, cache: 'no-store', redirect: 'error' });
@@ -28,8 +30,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async addLibraryBook(workId: string, editionId: string) {
       return (await add({ client, body: { workId, editionId }, throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, editionId: string, rating: number, reviewComment?: string) {
-      await markRead({ client, body: { workId, editionId, rating, reviewComment }, throwOnError: true });
+    async markBookAsRead(workId: string, editionId: string, review: BookReview) {
+      await markRead({ client, body: { workId, editionId, ...review }, throwOnError: true });
     },
     async removeLibraryBook(editionId: string) {
       await removeLibraryBook({ client, path: { editionId }, throwOnError: true });
@@ -37,8 +39,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async removeReadBook(editionId: string) {
       await removeReadBook({ client, path: { editionId }, throwOnError: true });
     },
-    async updateBookReview(editionId: string, rating: number, reviewComment?: string) {
-      await updateBookReview({ client, path: { editionId }, body: { rating, reviewComment: reviewComment ?? null }, throwOnError: true });
+    async updateBookReview(editionId: string, review: BookReview) {
+      await updateBookReview({ client, path: { editionId }, body: review, throwOnError: true });
     },
   };
 }

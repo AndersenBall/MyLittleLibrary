@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage } from './api';
+import { apiMessage, type BookReview } from './api';
 
 const ratings = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 const star = '12,2 15,8.6 22.2,9.5 16.9,14.5 18.3,21.8 12,18.1 5.7,21.8 7.1,14.5 1.8,9.5 9,8.6';
@@ -15,13 +15,15 @@ export function Stars({ rating }: { rating: number }) {
 
 export function RatingDialog({ title, initialReview, onClose, onSave }: {
   title: string;
-  initialReview?: { rating?: number | null; reviewComment?: string | null };
+  initialReview?: Omit<BookReview, 'rating'> & { rating?: number | null };
   onClose: () => void;
-  onSave: (rating: number, reviewComment?: string) => Promise<void>;
+  onSave: (review: BookReview) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rating, setRating] = useState(initialReview?.rating ?? undefined);
   const [reviewComment, setReviewComment] = useState(initialReview?.reviewComment ?? '');
+  const [startDate, setStartDate] = useState(initialReview?.startDate ?? '');
+  const [endDate, setEndDate] = useState(initialReview?.endDate ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const editing = initialReview !== undefined;
@@ -45,7 +47,10 @@ export function RatingDialog({ title, initialReview, onClose, onSave }: {
       event.preventDefault();
       if (rating === undefined || saving) return;
       setSaving(true); setError('');
-      try { await onSave(rating, reviewComment.trim() || undefined); close(); }
+      try {
+        await onSave({ rating, reviewComment: reviewComment.trim() || null, startDate: startDate || null, endDate: endDate || null });
+        close();
+      }
       catch (error) {
         setError(apiMessage(error, editing ? 'Couldn’t save your review. Please try again.' : 'Couldn’t mark this book as read. Please try again.'));
         setSaving(false);
@@ -65,7 +70,15 @@ export function RatingDialog({ title, initialReview, onClose, onSave }: {
         </div>
         <p className="rating-selection">{rating === undefined ? 'No rating selected' : `${rating} out of 5 stars`}</p>
       </fieldset>
-      <label className="review-comment">
+      <label className="review-field">
+        Start date (optional)
+        <input type="date" value={startDate} max="9999-12-31" disabled={saving} onChange={event => setStartDate(event.target.value)} />
+      </label>
+      <label className="review-field">
+        End date (optional)
+        <input type="date" value={endDate} min={startDate || undefined} max="9999-12-31" disabled={saving} onChange={event => setEndDate(event.target.value)} />
+      </label>
+      <label className="review-field">
         Review comment (optional)
         <textarea rows={3} maxLength={2000} value={reviewComment} disabled={saving} onChange={event => setReviewComment(event.target.value)} />
       </label>

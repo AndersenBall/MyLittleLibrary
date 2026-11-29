@@ -79,7 +79,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
         onRemove();
       } else {
         setDetails(target === 'library' ? { ...details, inLibrary: false }
-          : { ...details, isRead: false, rating: null, reviewComment: null });
+          : { ...details, isRead: false, rating: null, reviewComment: null, startDate: null, endDate: null });
         setAction({ kind: 'details' });
         closeButton.current?.focus();
       }
@@ -117,7 +117,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
     {action.kind === 'remove' && <section key={action.target} className="remove-confirmation" aria-labelledby="remove-book-title">
       <h3 id="remove-book-title">Remove from {action.target === 'library' ? 'My Library' : 'Read Books'}?</h3>
       <p>{action.target === 'read books'
-        ? 'This removes your rating and review comment. It won’t remove the book from your library.'
+        ? 'This removes your rating, review comment, and reading dates. It won’t remove the book from your library.'
         : 'This won’t remove the book from your read books or delete your review.'}</p>
       {action.error && <p className="form-message" role="alert">{action.error}</p>}
       <div className="rating-actions">
@@ -136,6 +136,8 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
           {details.rating == null ? 'Not rated' : <Stars rating={details.rating} />}
           {details.isRead && <><span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'edit' })}>Edit review</button></>}
         </dd>
+        {details.startDate && <><dt>Start date</dt><dd><time dateTime={details.startDate}>{details.startDate}</time></dd></>}
+        {details.endDate && <><dt>End date</dt><dd><time dateTime={details.endDate}>{details.endDate}</time></dd></>}
       </dl>
       <p className="book-details-pages">{details.edition.pageCount == null ? 'Page count not available' : `${details.edition.pageCount} pages`}</p>
       <div className="summary-heading">
@@ -160,10 +162,10 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
   {ratingOpen && details && <RatingDialog title={title} initialReview={action.kind === 'edit' ? details : undefined} onClose={() => {
     if (action.kind === 'mark-read') dismissAction();
     else setAction({ kind: 'details' });
-  }} onSave={async (rating, reviewComment) => {
-    if (action.kind === 'edit') await api.updateBookReview(editionId, rating, reviewComment);
-    else await api.markBookAsRead(details.work.workId, editionId, rating, reviewComment);
-    setDetails({ ...details, isRead: true, rating, reviewComment: reviewComment ?? null });
-    onReviewChange(rating);
+  }} onSave={async review => {
+    if (action.kind === 'edit') await api.updateBookReview(editionId, review);
+    else await api.markBookAsRead(details.work.workId, editionId, review);
+    setDetails({ ...details, ...review, isRead: true });
+    onReviewChange(review.rating);
   }} />}</>;
 }

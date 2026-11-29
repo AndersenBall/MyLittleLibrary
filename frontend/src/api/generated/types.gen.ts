@@ -16,6 +16,8 @@ export type BookDetails = {
     isRead: boolean;
     rating?: number | null;
     reviewComment?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
 };
 
 export type CatalogEdition = {
@@ -95,6 +97,8 @@ export type MarkBookAsReadRequest = {
     editionId: string;
     rating: number;
     reviewComment?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
 };
 
 export type ProblemDetails = {
@@ -117,6 +121,8 @@ export type ReadGalleryBook = {
 export type UpdateBookReviewRequest = {
     rating: number;
     reviewComment?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
 };
 
 export type GetBookDetailsData = {

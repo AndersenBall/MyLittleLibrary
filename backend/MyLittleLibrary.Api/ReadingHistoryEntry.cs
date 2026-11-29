@@ -5,6 +5,8 @@ public sealed class ReadingHistoryEntry
     public required string EditionId { get; init; }
     public decimal? Rating { get; set; }
     public string? ReviewComment { get; set; }
+    public DateOnly? StartDate { get; set; }
+    public DateOnly? EndDate { get; set; }
 
     public static string DocumentId(string ownerKey, string editionId) => $"ReadingHistoryEntries/{ownerKey}/{editionId}";
 
@@ -18,12 +20,16 @@ public sealed class MarkBookAsReadRequest
     public required string EditionId { get; init; }
     public required decimal Rating { get; init; }
     public string? ReviewComment { get; init; }
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? EndDate { get; init; }
 }
 
 public sealed class UpdateBookReviewRequest
 {
     public required decimal Rating { get; init; }
     public string? ReviewComment { get; init; }
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? EndDate { get; init; }
 }
 
 public sealed record ReadGalleryBook(string EditionId, string Title, string[] Authors, string? CoverUrl, decimal? Rating);

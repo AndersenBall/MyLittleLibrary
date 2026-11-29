@@ -619,6 +619,57 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task ReadingDatesAreOptionalEditableAndPrivate()
+    {
+        await using var api = new ApiScenario(Title);
+        var startDate = new DateOnly(2026, 1, 10);
+        var endDate = new DateOnly(2026, 1, 20);
+        var reviewPath = $"{ReadingHistoryPath}/{EditionId}/review";
+
+        using var reversedMark = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId = EditionId, rating = 4m, startDate = endDate, endDate = startDate }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, reversedMark.StatusCode);
+        Assert.Empty(api.Catalog.Requests);
+        Assert.Empty(await ReadBooksAsync(api.Client));
+
+        using var mark = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId = EditionId, rating = 4m, startDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
+        var details = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal(startDate, details.StartDate);
+        Assert.Null(details.EndDate);
+
+        using var other = api.CreateClient("another-reader");
+        using var otherMark = await MarkReadAsync(other, EditionId);
+        Assert.Equal(HttpStatusCode.NoContent, otherMark.StatusCode);
+        var otherDetails = await DetailsAsync(other, EditionId);
+        Assert.Null(otherDetails.StartDate);
+        Assert.Null(otherDetails.EndDate);
+
+        using var update = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate, endDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+        using var reversedUpdate = await api.Client.PutAsJsonAsync(reviewPath,
+            new { rating = 4m, startDate = endDate, endDate = startDate }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, reversedUpdate.StatusCode);
+        details = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal(startDate, details.StartDate);
+        Assert.Equal(endDate, details.EndDate);
+
+        using var endOnly = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate = (DateOnly?)null, endDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, endOnly.StatusCode);
+        details = await DetailsAsync(api.Client, EditionId);
+        Assert.Null(details.StartDate);
+        Assert.Equal(endDate, details.EndDate);
+
+        using var clear = await UpdateReviewAsync(api.Client, EditionId, 4m);
+        Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
+        details = await DetailsAsync(api.Client, EditionId);
+        Assert.True(details.IsRead);
+        Assert.Null(details.StartDate);
+        Assert.Null(details.EndDate);
+    }
+
+    [Fact]
     public async Task ConcurrentShelfAndReadWritesShareOneImportButKeepSeparateEntries()
     {
         await using var api = new ApiScenario();
