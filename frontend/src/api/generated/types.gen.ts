@@ -56,6 +56,11 @@ export type GalleryBook = {
     addedAt: string;
 };
 
+export type GenreCount = {
+    name: string;
+    count: number;
+};
+
 export type HttpValidationProblemDetails = {
     type?: string | null;
     title?: string | null;
@@ -90,6 +95,17 @@ export type LibraryEdition = {
     isbn13: Array<string>;
     coverUrl?: string | null;
     description?: string | null;
+};
+
+export type LibraryStats = {
+    year: number;
+    booksRead: number;
+    pagesRead: number;
+    libraryBooks: number;
+    booksWithoutFinishDate: number;
+    booksReadByMonth: Array<number>;
+    booksWithoutGenres: number;
+    genres: Array<GenreCount>;
 };
 
 export type MarkBookAsReadRequest = {
@@ -438,3 +454,19 @@ export type UpdateBookReviewResponses = {
 };
 
 export type UpdateBookReviewResponse = UpdateBookReviewResponses[keyof UpdateBookReviewResponses];
+
+export type GetLibraryStatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/stats';
+};
+
+export type GetLibraryStatsResponses = {
+    /**
+     * OK
+     */
+    200: LibraryStats;
+};
+
+export type GetLibraryStatsResponse = GetLibraryStatsResponses[keyof GetLibraryStatsResponses];

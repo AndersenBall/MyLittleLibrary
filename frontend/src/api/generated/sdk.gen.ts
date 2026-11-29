@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddLibraryBookData, AddLibraryBookErrors, AddLibraryBookResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryBooksData, GetLibraryBooksResponses, GetReadBooksData, GetReadBooksResponses, MarkBookAsReadData, MarkBookAsReadErrors, MarkBookAsReadResponses, RemoveLibraryBookData, RemoveLibraryBookErrors, RemoveLibraryBookResponses, RemoveReadBookData, RemoveReadBookErrors, RemoveReadBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
+import type { AddLibraryBookData, AddLibraryBookErrors, AddLibraryBookResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryBooksData, GetLibraryBooksResponses, GetLibraryStatsData, GetLibraryStatsResponses, GetReadBooksData, GetReadBooksResponses, MarkBookAsReadData, MarkBookAsReadErrors, MarkBookAsReadResponses, RemoveLibraryBookData, RemoveLibraryBookErrors, RemoveLibraryBookResponses, RemoveReadBookData, RemoveReadBookErrors, RemoveReadBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -60,3 +60,5 @@ export const updateBookReview = <ThrowOnError extends boolean = false>(options: 
         ...options.headers
     }
 });
+
+export const getLibraryStats = <ThrowOnError extends boolean = false>(options?: Options<GetLibraryStatsData, ThrowOnError>): RequestResult<GetLibraryStatsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLibraryStatsResponses, unknown, ThrowOnError>({ url: '/api/stats', ...options });
