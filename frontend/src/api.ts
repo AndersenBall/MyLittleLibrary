@@ -3,6 +3,16 @@ import type { BulkImportRow, MarkBookAsReadRequest, UpdateBookReviewRequest } fr
 import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './api/generated/sdk.gen';
 export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './api/generated/types.gen';
 export type BookReview = UpdateBookReviewRequest;
+export type StatusObserver = (status: number) => void;
+
+function observeStatus(onStatus?: StatusObserver): typeof fetch | undefined {
+  if (!onStatus) return;
+  return async (input, init) => {
+    const response = await globalThis.fetch(input, init);
+    onStatus(response.status);
+    return response;
+  };
+}
 
 export function createLibraryApi(getAccessToken?: () => Promise<string>) {
   const client = createClient({ baseUrl: window.location.origin, cache: 'no-store', redirect: 'error' });
@@ -12,11 +22,11 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     return request;
   });
   return {
-    async searchCatalog(q: string, signal?: AbortSignal) {
-      return (await search({ client, query: { q }, signal, throwOnError: true })).data;
+    async searchCatalog(q: string, signal?: AbortSignal, onStatus?: StatusObserver) {
+      return (await search({ client, query: { q }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async getCatalogEditions(workId: string, offset: number, signal: AbortSignal) {
-      return (await editions({ client, path: { workId }, query: { offset }, signal, throwOnError: true })).data;
+    async getCatalogEditions(workId: string, offset: number, signal: AbortSignal, onStatus?: StatusObserver) {
+      return (await editions({ client, path: { workId }, query: { offset }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
     async getLibraryBooks(signal?: AbortSignal) {
       return (await list({ client, signal, throwOnError: true })).data;
@@ -30,14 +40,14 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async getBookDetails(editionId: string, signal?: AbortSignal) {
       return (await details({ client, path: { editionId }, signal, throwOnError: true })).data;
     },
-    async addLibraryBook(workId: string, editionId: string, signal?: AbortSignal) {
-      return (await add({ client, body: { workId, editionId }, signal, throwOnError: true })).data;
+    async addLibraryBook(workId: string, editionId: string, signal?: AbortSignal, onStatus?: StatusObserver) {
+      return (await add({ client, body: { workId, editionId }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async bulkImportBooks(rows: BulkImportRow[], signal: AbortSignal) {
-      return (await bulkImportLibraryBooks({ client, body: { rows }, signal, throwOnError: true })).data;
+    async bulkImportBooks(rows: BulkImportRow[], signal: AbortSignal, onStatus?: StatusObserver) {
+      return (await bulkImportLibraryBooks({ client, body: { rows }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, editionId: string, review: Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>, signal?: AbortSignal) {
-      await markRead({ client, body: { workId, editionId, ...review }, signal, throwOnError: true });
+    async markBookAsRead(workId: string, editionId: string, review: Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>, signal?: AbortSignal, onStatus?: StatusObserver) {
+      await markRead({ client, body: { workId, editionId, ...review }, signal, fetch: observeStatus(onStatus), throwOnError: true });
     },
     async removeLibraryBook(editionId: string) {
       await removeLibraryBook({ client, path: { editionId }, throwOnError: true });

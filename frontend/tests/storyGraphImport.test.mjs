@@ -49,15 +49,21 @@ test('uses search and the same add and read operations, skips ineligible rows, a
       if (offset === 0) return { editions: [], nextOffset: 25 };
       return { editions: [edition('9780307474278')], nextOffset: null };
     },
-    addLibraryBook: async (workId, id) => {
+    addLibraryBook: async (workId, id, _signal, status) => {
       calls.push(`add:${id}`);
       assert.equal(workId, 'work-id');
-      if (id === 'edition-9780140449136') throw new Error('Write failed');
+      if (id === 'edition-9780140449136') {
+        status(409);
+        throw { detail: 'The library changed while adding this edition.', title: 'Conflict' };
+      }
     },
-    markBookAsRead: async (workId, id, review) => {
+    markBookAsRead: async (workId, id, review, _signal, status) => {
       calls.push(`read:${id}`);
       assert.equal(workId, 'work-id');
-      if (id === 'edition-9780679783268') throw new Error('Write failed');
+      if (id === 'edition-9780679783268') {
+        status(503);
+        throw { title: 'Open Library is temporarily unavailable.' };
+      }
       assert.deepEqual(review, { rating: id === 'edition-9780140328721' ? 3.5 : null });
     },
   };
@@ -68,7 +74,12 @@ test('uses search and the same add and read operations, skips ineligible rows, a
     'failed', 'added', 'markedRead', 'markedRead', 'failed', 'readFailed', 'existing',
   ]);
   assert.match(results[7].message, /No catalog edition matched/);
-  assert.match(results[11].message, /add this edition/);
+  assert.deepEqual(results[11].responses.at(-1), {
+    operation: 'Add to My Library', httpStatus: 409, message: 'The library changed while adding this edition.', failed: true,
+  });
+  assert.deepEqual(results[12].responses.at(-1), {
+    operation: 'Mark as read', httpStatus: 503, message: 'Open Library is temporarily unavailable.', failed: true,
+  });
   assert.deepEqual(calls, [
     'search:9780140328721', 'add:edition-9780140328721', 'read:edition-9780140328721',
     'search:9780439064873', 'search:9780544003415', 'search:9780307474278', 'page:0', 'page:25',
@@ -84,7 +95,7 @@ test('never adds an unrelated or ambiguous edition, and handles catalog errors p
   const rows = parseStoryGraph(fixture);
   const results = await run([rows[0], rows[6], rows[7]], {
     searchCatalog: async isbn => {
-      if (isbn === rows[7].isbn) throw { status: 503 };
+      if (isbn === rows[7].isbn) throw new TypeError('Network error');
       if (isbn === rows[6].isbn) return work([edition(isbn), edition(isbn, { editionId: 'other-match' })]);
       return work([edition('9780061120084')]);
     },
@@ -92,7 +103,8 @@ test('never adds an unrelated or ambiguous edition, and handles catalog errors p
     addLibraryBook: never,
     markBookAsRead: never,
   });
-  assert.deepEqual(results.map(result => result.message), ['No catalog edition matched this ISBN.', 'More than one edition matched this ISBN.', 'Catalog lookup failed.']);
+  assert.deepEqual(results.map(result => result.message), ['No catalog edition matched this ISBN.', 'More than one edition matched this ISBN.', undefined]);
+  assert.equal(results[2].responses.at(-1).message, 'No HTTP response received.');
 });
 
 test('stops before starting another row after navigation or reload cancels the import', async () => {
@@ -161,16 +173,29 @@ test('reports all completed bulk and skipped rows before waiting for a catalog m
   let searchStarted;
   const started = new Promise(resolve => { searchStarted = resolve; });
   const results = [];
+  const progress = [];
   const importing = importStoryGraph([rows[7], rows[0], rows[2], rows[3], rows[6]], {
-    bulkImportBooks: async () => ({ results: [{ status: 'needsLookup' }, { status: 'markedRead' }, { status: 'existing' }] }),
-    searchCatalog: async () => { searchStarted(); await waitForSearch; return []; },
+    bulkImportBooks: async (_rows, _signal, status) => {
+      status(200);
+      return { results: [{ status: 'needsLookup' }, { status: 'markedRead' }, { status: 'failed', message: 'More than one stored edition matched this ISBN.' }] };
+    },
+    searchCatalog: async (_isbn, _signal, status) => { searchStarted(); await waitForSearch; status(200); return []; },
     getCatalogEditions: never, addLibraryBook: never, markBookAsRead: never,
-  }, new AbortController().signal, result => results.push(result));
+  }, new AbortController().signal, result => results.push(result), update => progress.push(update));
   await started;
-  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing']);
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'failed']);
+  assert.equal(results[3].responses[0].message, 'More than one stored edition matched this ISBN.');
+  assert.equal(progress[0].pending, 'Bulk import (eligible rows: 3)');
+  assert.equal(progress[1].responses[0].httpStatus, 200);
+  const pending = progress.at(-1);
+  assert.equal(pending.book.title, rows[7].title);
+  assert.equal(pending.pending, 'Catalog search');
+  assert.equal(pending.responses.length, 1);
   release();
   await importing;
-  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing', 'failed']);
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'failed', 'failed']);
+  assert.equal(pending.responses.length, 1);
+  assert.deepEqual(results.at(-1).responses.at(-1), { operation: 'Catalog search', httpStatus: 200, message: 'Works returned: 0.' });
 });
 
 test('honors ownership for bulk hits and sequential catalog misses', async () => {
@@ -200,8 +225,8 @@ test('honors ownership for bulk hits and sequential catalog misses', async () =>
 
 test('does not retry writes after a failed or incomplete bulk request', async () => {
   const rows = parseStoryGraph(fixture).slice(0, 1);
-  for (const bulkImportBooks of [async () => { throw new Error('bulk failed'); }, async () => ({ results: [] })]) {
-    await assert.rejects(run(rows, { bulkImportBooks, searchCatalog: never, addLibraryBook: never }), /bulk failed|unexpected number/);
+  for (const bulkImportBooks of [async (_rows, _signal, status) => { status(502); throw 'Non-problem server output'; }, async () => ({ results: [] })]) {
+    await assert.rejects(run(rows, { bulkImportBooks, searchCatalog: never, addLibraryBook: never }), /API did not provide an error message|unexpected number/);
   }
 });
 
