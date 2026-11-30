@@ -11,7 +11,8 @@ async function run(rows, api, signal = new AbortController().signal) {
   const results = [];
   const bulkImportBooks = async rows => ({ results: rows.map(() => ({ status: 'needsLookup' })) });
   await importStoryGraph(rows, { bulkImportBooks, ...api }, signal, result => results.push(result));
-  return results;
+  return results.sort((a, b) => rows.findIndex(row => row.title === a.title && row.isbn === a.isbn)
+    - rows.findIndex(row => row.title === b.title && row.isbn === b.isbn));
 }
 
 const never = () => assert.fail('Unexpected API request');
@@ -150,6 +151,25 @@ test('bulk imports eligible rows once and searches only misses', async () => {
   });
   assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing', 'markedRead']);
   assert.deepEqual(calls, ['bulk', `search:${rows[7].isbn}`, 'add', 'read']);
+});
+
+test('reports all completed bulk and skipped rows before waiting for a catalog miss', async () => {
+  const rows = parseStoryGraph(fixture);
+  let release;
+  const waitForSearch = new Promise(resolve => { release = resolve; });
+  let searchStarted;
+  const started = new Promise(resolve => { searchStarted = resolve; });
+  const results = [];
+  const importing = importStoryGraph([rows[7], rows[0], rows[2], rows[3], rows[6]], {
+    bulkImportBooks: async () => ({ results: [{ status: 'needsLookup' }, { status: 'markedRead' }, { status: 'existing' }] }),
+    searchCatalog: async () => { searchStarted(); await waitForSearch; return []; },
+    getCatalogEditions: never, addLibraryBook: never, markBookAsRead: never,
+  }, new AbortController().signal, result => results.push(result));
+  await started;
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing']);
+  release();
+  await importing;
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing', 'failed']);
 });
 
 test('does not retry writes after a failed or incomplete bulk request', async () => {

@@ -148,17 +148,21 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     return 'markedRead';
   }
 
+  // Report bulk results and skipped rows before waiting for any catalog lookup.
   // The normal catalog and add paths share the same upstream rate limit.
-  for (const [index, row] of rows.entries()) {
-    signal.throwIfAborted();
-    const { title, isbn } = row;
-    let result: ImportResult;
-    try {
-      result = { title, isbn, status: await importRow(row, index) };
-    } catch (error) {
-      result = { title, isbn, status: 'failed', message: error instanceof Error ? error.message : 'Catalog lookup failed.' };
+  for (const lookup of [false, true]) {
+    for (const [index, row] of rows.entries()) {
+      if ((bulkByRow.get(index)?.status === 'needsLookup') !== lookup) continue;
+      signal.throwIfAborted();
+      const { title, isbn } = row;
+      let result: ImportResult;
+      try {
+        result = { title, isbn, status: await importRow(row, index) };
+      } catch (error) {
+        result = { title, isbn, status: 'failed', message: error instanceof Error ? error.message : 'Catalog lookup failed.' };
+      }
+      signal.throwIfAborted();
+      onResult(result);
     }
-    signal.throwIfAborted();
-    onResult(result);
   }
 }
