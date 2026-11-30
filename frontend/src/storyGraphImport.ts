@@ -1,7 +1,7 @@
 import type { CatalogEdition, CatalogWork, LibraryApi } from './api';
 
-type StoryGraphRow = { title: string; format: string; isbn: string; status: string; rating: number | null };
-type ImportStatus = 'added' | 'markedRead' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'failed';
+type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null };
+type ImportStatus = 'added' | 'markedRead' | 'readOnly' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'notOwned' | 'failed';
 export type ImportResult = { title: string; isbn: string; status: ImportStatus; message?: string };
 
 // Canonicalize ISBN-10 to its ISBN-13 equivalent after validating the checksum.
@@ -59,8 +59,9 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
   const statusColumn = columns.indexOf('read status');
   const titleColumn = columns.indexOf('title');
   const ratingColumn = columns.indexOf('star rating');
-  if ([isbnColumn, formatColumn, statusColumn].includes(-1)) {
-    throw new Error('Choose a StoryGraph CSV with ISBN/UID, Format, and Read Status columns.');
+  const ownedColumn = columns.indexOf('owned?');
+  if ([isbnColumn, formatColumn, statusColumn, ownedColumn].includes(-1)) {
+    throw new Error('Choose a StoryGraph CSV with ISBN/UID, Format, Read Status, and Owned? columns.');
   }
   return records.map((fields, index) => {
     if (fields.length !== columns.length) throw new Error(`CSV record ${index + 2} has a different number of fields than the header.`);
@@ -70,6 +71,7 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
       isbn: fields[isbnColumn].trim(),
       format: fields[formatColumn].trim().toLowerCase(),
       status: fields[statusColumn].trim().toLowerCase(),
+      owned: fields[ownedColumn].trim().toLowerCase(),
       rating: rating >= 1 && rating <= 5 && Number.isInteger(rating * 2) ? rating : null,
     };
   });
@@ -108,24 +110,27 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   const handledEditions = new Set<string>();
   const eligible = rows.flatMap((row, index) => {
     const canonical = isbn13(row.isbn);
-    return !['audio', 'audiobook', 'audio book'].includes(row.format) && canonical
-      ? [{ index, isbn: canonical, isRead: row.status === 'read', rating: row.rating }]
+    return !['audio', 'audiobook', 'audio book'].includes(row.format) && canonical &&
+      ['yes', 'no'].includes(row.owned) && (row.owned === 'yes' || row.status === 'read')
+      ? [{ index, isbn: canonical, isOwned: row.owned === 'yes', isRead: row.status === 'read', rating: row.rating }]
       : [];
   });
   signal.throwIfAborted();
-  const bulk = eligible.length ? await api.bulkImportBooks(eligible.map(({ isbn, isRead, rating }) => ({ isbn, isRead, rating })), signal) : { results: [] };
+  const bulk = eligible.length ? await api.bulkImportBooks(eligible.map(({ isbn, isOwned, isRead, rating }) => ({ isbn, isOwned, isRead, rating })), signal) : { results: [] };
   signal.throwIfAborted();
   if (bulk.results.length !== eligible.length) throw new Error('The bulk import returned an unexpected number of results.');
   const bulkByRow = new Map(eligible.map(({ index }, i) => [index, bulk.results[i]]));
 
   async function importRow(row: StoryGraphRow, index: number): Promise<ImportStatus> {
     if (['audio', 'audiobook', 'audio book'].includes(row.format)) return 'audio';
+    if (!['yes', 'no'].includes(row.owned)) throw new Error('Owned? must be Yes or No.');
+    if (row.owned === 'no' && row.status !== 'read') return 'notOwned';
     const canonical = isbn13(row.isbn);
     if (!canonical) return 'invalidIsbn';
     const local = bulkByRow.get(index);
     if (!local) throw new Error('The bulk import omitted this row.');
     if (local.status === 'failed') throw new Error(local.message || 'Couldn’t import this edition.');
-    if (local.status === 'added' || local.status === 'markedRead' || local.status === 'existing') return local.status;
+    if (local.status === 'added' || local.status === 'markedRead' || local.status === 'readOnly' || local.status === 'existing' || local.status === 'notOwned') return local.status;
     if (local.status !== 'needsLookup') throw new Error('The bulk import returned an unknown result.');
     if (handledIsbns.has(canonical)) return 'existing';
 
@@ -134,7 +139,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (!match) throw new Error('No catalog edition matched this ISBN.');
     const { workId, edition } = match;
     const existing = edition.alreadyAdded || edition.alreadyRead || handledEditions.has(edition.editionId);
-    if (!existing) {
+    if (!existing && row.owned === 'yes') {
       try { await api.addLibraryBook(workId, edition.editionId, signal); }
       catch { throw new Error('Couldn’t add this edition to the library.'); }
     }
@@ -142,10 +147,15 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     handledIsbns.add(canonical);
     handledEditions.add(edition.editionId);
     if (existing) return 'existing';
-    if (row.status !== 'read' || edition.alreadyRead) return 'added';
+    if (row.status !== 'read') return 'added';
     try { await api.markBookAsRead(workId, edition.editionId, { rating: row.rating }, signal); }
-    catch { return 'readFailed'; }
-    return 'markedRead';
+    catch {
+      if (row.owned === 'yes') return 'readFailed';
+      handledIsbns.delete(canonical);
+      handledEditions.delete(edition.editionId);
+      throw new Error('Couldn’t mark this edition as read.');
+    }
+    return row.owned === 'yes' ? 'markedRead' : 'readOnly';
   }
 
   // Report bulk results and skipped rows before waiting for any catalog lookup.

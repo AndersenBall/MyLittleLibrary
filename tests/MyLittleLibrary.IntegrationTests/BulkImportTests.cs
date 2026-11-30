@@ -32,14 +32,14 @@ public sealed class BulkImportTests
         {
             rows = new[]
             {
-                new { isbn = "9780547928227", isRead = true, rating = (decimal?)1 }, // both memberships
-                new { isbn = "9780553386790", isRead = true, rating = (decimal?)1 }, // read only
-                new { isbn = "9781000000009", isRead = true, rating = (decimal?)3.5 }, // stored ISBN-10
-                new { isbn = "9784000000000", isRead = false, rating = (decimal?)null }, // stored ISBN-13
-                new { isbn = "9784000000000", isRead = true, rating = (decimal?)5 }, // duplicate
-                new { isbn = "9782000000006", isRead = false, rating = (decimal?)null }, // missing work
-                new { isbn = "9783000000003", isRead = false, rating = (decimal?)null }, // ambiguous
-                new { isbn = "9786000000004", isRead = false, rating = (decimal?)null } // not stored
+                new { isbn = "9780547928227", isOwned = true, isRead = true, rating = (decimal?)1 }, // both memberships
+                new { isbn = "9780553386790", isOwned = true, isRead = true, rating = (decimal?)1 }, // read only
+                new { isbn = "9781000000009", isOwned = true, isRead = true, rating = (decimal?)3.5 }, // stored ISBN-10
+                new { isbn = "9784000000000", isOwned = true, isRead = false, rating = (decimal?)null }, // stored ISBN-13
+                new { isbn = "9784000000000", isOwned = true, isRead = true, rating = (decimal?)5 }, // duplicate
+                new { isbn = "9782000000006", isOwned = true, isRead = false, rating = (decimal?)null }, // missing work
+                new { isbn = "9783000000003", isOwned = true, isRead = false, rating = (decimal?)null }, // ambiguous
+                new { isbn = "9786000000004", isOwned = true, isRead = false, rating = (decimal?)null } // not stored
             }
         }, Ct);
         var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
@@ -90,8 +90,8 @@ public sealed class BulkImportTests
         {
             rows = new[]
             {
-                new { isbn = "9780547928227", isRead = false, rating = (decimal?)null },
-                new { isbn = "9780553386790", isRead = true, rating = (decimal?)1.5 }
+                new { isbn = "9780547928227", isOwned = true, isRead = false, rating = (decimal?)null },
+                new { isbn = "9780553386790", isOwned = true, isRead = true, rating = (decimal?)1.5 }
             }
         }, Ct);
         var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
@@ -113,6 +113,74 @@ public sealed class BulkImportTests
     }
 
     [Fact]
+    public async Task BulkImportHonorsOwnershipForReadOnlyAndUnreadRows()
+    {
+        await using var api = new ApiScenario();
+        await SeedCatalogAsync(api);
+
+        using (var add = await api.Client.PostAsJsonAsync(BooksPath,
+            new { workId = "OL20000W", editionId = "OL200002M" }, Ct))
+            Assert.Equal(HttpStatusCode.Created, add.StatusCode);
+        using (var read = await api.Client.PostAsJsonAsync(ReadPath,
+            new { workId = "OL20000W", editionId = "OL200003M", rating = 2m }, Ct))
+            Assert.Equal(HttpStatusCode.NoContent, read.StatusCode);
+
+        using var response = await api.Client.PostAsJsonAsync(BulkPath, new
+        {
+            rows = new[]
+            {
+                new { isbn = "9781000000009", isOwned = false, isRead = true, rating = (decimal?)4.5 },
+                new { isbn = "9781000000009", isOwned = true, isRead = false, rating = (decimal?)null }, // duplicate after read-only write
+                new { isbn = "9784000000000", isOwned = false, isRead = false, rating = (decimal?)null },
+                new { isbn = "9784000000000", isOwned = true, isRead = false, rating = (decimal?)null }, // no-write duplicate remains eligible
+                new { isbn = "9780547928227", isOwned = false, isRead = true, rating = (decimal?)1 }, // existing library entry
+                new { isbn = "9780553386790", isOwned = false, isRead = true, rating = (decimal?)1 } // existing read entry
+            }
+        }, Ct);
+        var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
+
+        Assert.Equal(
+            new[] { "readOnly", "existing", "notOwned", "added", "existing", "existing" },
+            body.Results.Select(result => result.Status));
+        Assert.Empty(api.Catalog.Requests);
+
+        var ownerKey = await OwnerKeyAsync(api);
+        using (var session = api.Store.OpenAsyncSession())
+        {
+            var readOnly = await session.LoadAsync<ReadingHistoryEntry>(
+                ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
+            Assert.NotNull(readOnly);
+            Assert.Equal(4.5m, readOnly!.Rating);
+            Assert.Null(await session.LoadAsync<LibraryEntry>(
+                LibraryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
+            Assert.Null(await session.LoadAsync<ReadingHistoryEntry>(
+                ReadingHistoryEntry.DocumentId(ownerKey, "OL200004M"), Ct));
+            Assert.NotNull(await session.LoadAsync<LibraryEntry>(
+                LibraryEntry.DocumentId(ownerKey, "OL200004M"), Ct));
+
+            var existingRead = await session.LoadAsync<ReadingHistoryEntry>(
+                ReadingHistoryEntry.DocumentId(ownerKey, "OL200003M"), Ct);
+            Assert.NotNull(existingRead);
+            Assert.Equal(2m, existingRead!.Rating);
+        }
+        Assert.Equal(14, await DocumentCountAsync(api)); // 10 catalog documents + 4 owner entries.
+    }
+
+    [Fact]
+    public async Task BulkImportRequiresOwnershipField()
+    {
+        await using var api = new ApiScenario();
+        using var response = await api.Client.PostAsJsonAsync(BulkPath, new
+        {
+            rows = new[] { new { isbn = "9786000000004", isRead = false, rating = (decimal?)null } }
+        }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, await DocumentCountAsync(api));
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Fact]
     public async Task DuplicateMissingIsbnsRemainEligibleForLookup()
     {
         await using var api = new ApiScenario();
@@ -120,8 +188,8 @@ public sealed class BulkImportTests
         {
             rows = new[]
             {
-                new { isbn = "9786000000004", isRead = false, rating = (decimal?)null },
-                new { isbn = "9786000000004", isRead = true, rating = (decimal?)5 }
+                new { isbn = "9786000000004", isOwned = true, isRead = false, rating = (decimal?)null },
+                new { isbn = "9786000000004", isOwned = true, isRead = true, rating = (decimal?)5 }
             }
         }, Ct);
         var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
@@ -152,7 +220,7 @@ public sealed class BulkImportTests
         await using var api = new ApiScenario();
         using var response = await api.Client.PostAsJsonAsync(BulkPath, new
         {
-            rows = new[] { new { isbn = "978٦547928227", isRead = false, rating = (decimal?)null } }
+            rows = new[] { new { isbn = "978٦547928227", isOwned = true, isRead = false, rating = (decimal?)null } }
         }, Ct);
         var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
         Assert.Equal("failed", Assert.Single(body.Results).Status);

@@ -35,6 +35,7 @@ export type BulkImportResult = {
 
 export type BulkImportRow = {
     isbn: string;
+    isOwned: boolean;
     isRead: boolean;
     rating?: number | null;
 };

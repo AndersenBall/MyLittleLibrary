@@ -47,8 +47,8 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     <div className="page-heading compact"><div><p className="eyebrow">Move your books</p><h1>Import / Export</h1><p className="lede">Bring your books from StoryGraph into My Little Library.</p></div></div>
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
-      <p>Books are matched by ISBN. Audiobooks, rows without a valid ISBN, and editions already in your library or Read Books are skipped.</p>
-      <p>Newly added books marked as finished also go to Read Books, even without a rating. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
+      <p>Books marked Owned in StoryGraph are added to My Library. Finished books also go to Read Books, including those you don’t own.</p>
+      <p>Audiobooks, rows without a valid ISBN, and editions already in your library or Read Books are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
         setFile(event.target.files?.[0] ?? null); setTotal(0); setResults([]); setError('');
@@ -62,8 +62,8 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
       <progress id="storygraph-progress" value={results.length} max={total} />
       <p>{results.length} of {total} rows processed</p>
       {complete && <>
-        <p role="status">Import complete: {added} added to the library, {counts.markedRead ?? 0} marked as read, {counts.failed ?? 0} could not be added.</p>
-        <p>Skipped: {counts.audio ?? 0} audiobooks, {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.existing ?? 0} already in the library or duplicated.</p>
+        <p role="status">Import complete: {added} added to the library, {(counts.markedRead ?? 0) + (counts.readOnly ?? 0)} marked as read, {counts.failed ?? 0} could not be imported.</p>
+        <p>Skipped: {counts.audio ?? 0} audiobooks, {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.notOwned ?? 0} not owned and not finished, {counts.existing ?? 0} already in your lists or duplicated.</p>
         {issues.length > 0 && <details>
           <summary>{issues.length} rows need attention</summary>
           <ul>{issues.map(({ title, isbn, status, message }, index) => <li key={index}>

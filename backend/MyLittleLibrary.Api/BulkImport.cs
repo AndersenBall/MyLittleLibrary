@@ -13,6 +13,7 @@ public sealed class BulkImportRequest
 public sealed class BulkImportRow
 {
     public required string Isbn { get; init; }
+    public required bool IsOwned { get; init; }
     public bool IsRead { get; init; }
     public decimal? Rating { get; init; }
 }
@@ -82,8 +83,6 @@ public static class BulkImportHandler
             ? new Dictionary<string, ReadingHistoryEntry>(StringComparer.Ordinal)
             : await session.LoadAsync<ReadingHistoryEntry>(ownerEditionIds.Select(editionId => ReadingHistoryEntry.DocumentId(ownerKey, editionId)), ct);
 
-        var handledIsbns = new HashSet<string>(StringComparer.Ordinal);
-        var pendingIsbns = new HashSet<string>(StringComparer.Ordinal);
         var pendingWrites = new List<int>();
         var pendingLibraryEntries = new HashSet<string>(StringComparer.Ordinal);
         var pendingReadEntries = new HashSet<string>(StringComparer.Ordinal);
@@ -101,12 +100,6 @@ public static class BulkImportHandler
             if (!IsValidRating(row.Rating))
             {
                 results[index] = Failed("Choose a rating from 1 to 5 stars in half-star increments.");
-                continue;
-            }
-            if (handledIsbns.Contains(isbn))
-            {
-                if (pendingIsbns.Contains(isbn)) pendingWrites.Add(index);
-                results[index] = Existing();
                 continue;
             }
 
@@ -133,41 +126,57 @@ public static class BulkImportHandler
             }
 
             var editionId = match.Edition.EditionId;
-            if (libraryEntries.GetValueOrDefault(LibraryEntry.DocumentId(ownerKey, editionId)) is not null ||
-                readEntries.GetValueOrDefault(ReadingHistoryEntry.DocumentId(ownerKey, editionId)) is not null ||
-                pendingLibraryEntries.Contains(editionId) || pendingReadEntries.Contains(editionId))
+            var hasLibraryEntry = libraryEntries.GetValueOrDefault(LibraryEntry.DocumentId(ownerKey, editionId)) is not null;
+            var hasReadEntry = readEntries.GetValueOrDefault(ReadingHistoryEntry.DocumentId(ownerKey, editionId)) is not null;
+            var hasPendingLibraryEntry = pendingLibraryEntries.Contains(editionId);
+            var hasPendingReadEntry = pendingReadEntries.Contains(editionId);
+            if (hasLibraryEntry || hasReadEntry || hasPendingLibraryEntry || hasPendingReadEntry)
             {
-                if (pendingLibraryEntries.Contains(editionId))
-                {
-                    pendingWrites.Add(index);
-                    pendingIsbns.Add(isbn);
-                }
-                handledIsbns.Add(isbn);
+                // A duplicate that depends on this request's pending write must be
+                // reported as failed if the batch's create-only save conflicts.
+                if (hasPendingLibraryEntry || hasPendingReadEntry) pendingWrites.Add(index);
                 results[index] = Existing();
                 continue;
             }
 
-            var libraryEntry = new LibraryEntry
+            if (!row.IsOwned)
             {
-                OwnerKey = ownerKey,
-                BookId = LibraryEdition.DocumentId(editionId),
-                AddedAt = now
-            };
-            await session.StoreAsync(libraryEntry, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
-            pendingLibraryEntries.Add(editionId);
-            handledIsbns.Add(isbn);
-            pendingIsbns.Add(isbn);
+                if (!row.IsRead)
+                {
+                    results[index] = new() { Status = "notOwned" };
+                    continue;
+                }
 
-            if (row.IsRead)
-            {
-                var readEntry = new ReadingHistoryEntry
+                await session.StoreAsync(new ReadingHistoryEntry
                 {
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
                     Rating = row.Rating
-                };
-                await session.StoreAsync(readEntry, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
+                }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
+                pendingReadEntries.Add(editionId);
+                pendingWrites.Add(index);
+                results[index] = new() { Status = "readOnly" };
+                continue;
+            }
+
+            await session.StoreAsync(new LibraryEntry
+            {
+                OwnerKey = ownerKey,
+                BookId = LibraryEdition.DocumentId(editionId),
+                AddedAt = now
+            }, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
+            pendingLibraryEntries.Add(editionId);
+
+            if (row.IsRead)
+            {
+                await session.StoreAsync(new ReadingHistoryEntry
+                {
+                    OwnerKey = ownerKey,
+                    WorkId = match.Edition.WorkId,
+                    EditionId = editionId,
+                    Rating = row.Rating
+                }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 results[index] = new() { Status = "markedRead" };
             }

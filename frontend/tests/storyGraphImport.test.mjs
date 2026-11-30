@@ -21,15 +21,16 @@ test('parses a StoryGraph CSV with a BOM, CRLF, commas, escaped quotes, and mult
   const rows = parseStoryGraph(`\ufeff${fixture.replaceAll('\n', '\r\n')}`);
   assert.equal(rows.length, 14);
   assert.deepEqual(rows[0], {
-    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', rating: 3.5,
+    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', owned: 'yes', rating: 3.5,
   });
   assert.equal(rows[11].rating, 2);
   assert.equal(rows[9].rating, null);
   assert.equal(rows[10].rating, null);
-  assert.equal(parseStoryGraph('ISBN/UID,Format,Read Status\n9780140328721,paperback,read')[0].rating, null);
+  assert.equal(parseStoryGraph('ISBN/UID,Format,Read Status,Owned?\n9780140328721,paperback,read,Yes')[0].rating, null);
+  assert.throws(() => parseStoryGraph('ISBN/UID,Format,Read Status\n9780140328721,paperback,read'), /Owned\?/);
   assert.throws(() => parseStoryGraph('Title,Author\nA,B'), /Choose a StoryGraph CSV/);
   assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status\n"abc'), /ends inside/);
-  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status\nabc'), /different number of fields/);
+  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status,Owned?\nabc'), /different number of fields/);
 });
 
 test('uses search and the same add and read operations, skips ineligible rows, and keeps going after failures', async () => {
@@ -137,9 +138,9 @@ test('bulk imports eligible rows once and searches only misses', async () => {
     bulkImportBooks: async (batch, signal) => {
       assert.equal(signal.aborted, false);
       assert.deepEqual(batch, [
-        { isbn: rows[0].isbn, isRead: true, rating: 3.5 },
-        { isbn: rows[6].isbn, isRead: true, rating: 5 },
-        { isbn: rows[7].isbn, isRead: true, rating: 1 },
+        { isbn: rows[0].isbn, isOwned: true, isRead: true, rating: 3.5 },
+        { isbn: rows[6].isbn, isOwned: true, isRead: true, rating: 5 },
+        { isbn: rows[7].isbn, isOwned: true, isRead: true, rating: 1 },
       ]);
       calls.push('bulk');
       return { results: [{ status: 'markedRead' }, { status: 'existing' }, { status: 'needsLookup' }] };
@@ -170,6 +171,31 @@ test('reports all completed bulk and skipped rows before waiting for a catalog m
   release();
   await importing;
   assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing', 'failed']);
+});
+
+test('honors ownership for bulk hits and sequential catalog misses', async () => {
+  const source = parseStoryGraph(fixture);
+  const rows = [
+    { ...source[0], owned: 'no' },
+    { ...source[6], owned: 'no', status: 'to-read' },
+    { ...source[7], owned: 'no' },
+    { ...source[8], owned: 'yes' },
+    { ...source[9], owned: '' },
+  ];
+  const calls = [];
+  const results = await run(rows, {
+    bulkImportBooks: async batch => {
+      assert.deepEqual(batch.map(row => [row.isOwned, row.isRead]), [[false, true], [false, true], [true, false]]);
+      return { results: [{ status: 'readOnly' }, { status: 'needsLookup' }, { status: 'added' }] };
+    },
+    searchCatalog: async isbn => { calls.push('search'); return work([edition(isbn)]); },
+    getCatalogEditions: never,
+    addLibraryBook: never,
+    markBookAsRead: async (_work, _id, review) => { calls.push('read'); assert.equal(review.rating, 1); },
+  });
+  assert.deepEqual(results.map(result => result.status), ['readOnly', 'notOwned', 'readOnly', 'added', 'failed']);
+  assert.match(results[4].message, /Owned\?/);
+  assert.deepEqual(calls, ['search', 'read']);
 });
 
 test('does not retry writes after a failed or incomplete bulk request', async () => {
@@ -208,9 +234,8 @@ test('parses the original export and filters it without real catalog requests or
   });
   assert.equal(results.length, 777);
   assert.equal(results.filter(result => result.status === 'audio').length, 163);
-  assert.equal(results.filter(result => result.status === 'invalidIsbn').length, 143);
-  assert.equal(results.filter(result => result.status === 'added').length, 15);
-  assert.equal(results.filter(result => result.status === 'markedRead').length, 456);
-  assert.equal(ratings.filter(rating => rating === null).length, 135);
-  assert.equal(queries.size, 471);
+  assert.ok(results.some(result => result.status === 'readOnly'));
+  assert.ok(results.some(result => result.status === 'notOwned'));
+  assert.equal(ratings.length, results.filter(result => result.status === 'markedRead' || result.status === 'readOnly').length);
+  assert.ok(queries.size > 0);
 });

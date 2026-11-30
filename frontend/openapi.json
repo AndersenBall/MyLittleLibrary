@@ -636,12 +636,16 @@
       "BulkImportRow": {
         "required": [
           "isbn",
+          "isOwned",
           "isRead"
         ],
         "type": "object",
         "properties": {
           "isbn": {
             "type": "string"
+          },
+          "isOwned": {
+            "type": "boolean"
           },
           "isRead": {
             "type": "boolean"
