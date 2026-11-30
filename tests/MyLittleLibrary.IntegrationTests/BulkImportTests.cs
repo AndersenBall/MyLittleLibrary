@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Raven.Client.Documents.Operations;
+using Raven.Client.Exceptions;
 using Xunit;
 
 namespace MyLittleLibrary.IntegrationTests;
@@ -125,6 +126,36 @@ public sealed class BulkImportTests
         }, Ct);
         var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
         Assert.Equal(new[] { "needsLookup", "needsLookup" }, body.Results.Select(result => result.Status));
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Fact]
+    public async Task CreateOnlyEntriesRejectConcurrentOverwrite()
+    {
+        await using var api = new ApiScenario();
+        const string id = "ReadingHistoryEntries/owner/OL200001M";
+        using var first = api.Store.OpenAsyncSession();
+        using var second = api.Store.OpenAsyncSession();
+        Assert.Null(await first.LoadAsync<ReadingHistoryEntry>(id, Ct));
+        Assert.Null(await second.LoadAsync<ReadingHistoryEntry>(id, Ct));
+        await first.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", Rating = 4 }, string.Empty, id, Ct);
+        await second.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", Rating = 1 }, string.Empty, id, Ct);
+        await first.SaveChangesAsync(Ct);
+        await Assert.ThrowsAsync<ConcurrencyException>(() => second.SaveChangesAsync(Ct));
+        using var verify = api.Store.OpenAsyncSession();
+        Assert.Equal(4, (await verify.LoadAsync<ReadingHistoryEntry>(id, Ct))!.Rating);
+    }
+
+    [Fact]
+    public async Task BulkImportRejectsNonAsciiIsbnDigits()
+    {
+        await using var api = new ApiScenario();
+        using var response = await api.Client.PostAsJsonAsync(BulkPath, new
+        {
+            rows = new[] { new { isbn = "978٦547928227", isRead = false, rating = (decimal?)null } }
+        }, Ct);
+        var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
+        Assert.Equal("failed", Assert.Single(body.Results).Status);
         Assert.Empty(api.Catalog.Requests);
     }
 

@@ -83,6 +83,7 @@ public static class BulkImportHandler
             : await session.LoadAsync<ReadingHistoryEntry>(ownerEditionIds.Select(editionId => ReadingHistoryEntry.DocumentId(ownerKey, editionId)), ct);
 
         var handledIsbns = new HashSet<string>(StringComparer.Ordinal);
+        var pendingIsbns = new HashSet<string>(StringComparer.Ordinal);
         var pendingWrites = new List<int>();
         var pendingLibraryEntries = new HashSet<string>(StringComparer.Ordinal);
         var pendingReadEntries = new HashSet<string>(StringComparer.Ordinal);
@@ -104,6 +105,7 @@ public static class BulkImportHandler
             }
             if (handledIsbns.Contains(isbn))
             {
+                if (pendingIsbns.Contains(isbn)) pendingWrites.Add(index);
                 results[index] = Existing();
                 continue;
             }
@@ -135,6 +137,11 @@ public static class BulkImportHandler
                 readEntries.GetValueOrDefault(ReadingHistoryEntry.DocumentId(ownerKey, editionId)) is not null ||
                 pendingLibraryEntries.Contains(editionId) || pendingReadEntries.Contains(editionId))
             {
+                if (pendingLibraryEntries.Contains(editionId))
+                {
+                    pendingWrites.Add(index);
+                    pendingIsbns.Add(isbn);
+                }
                 handledIsbns.Add(isbn);
                 results[index] = Existing();
                 continue;
@@ -149,6 +156,7 @@ public static class BulkImportHandler
             await session.StoreAsync(libraryEntry, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
             pendingLibraryEntries.Add(editionId);
             handledIsbns.Add(isbn);
+            pendingIsbns.Add(isbn);
 
             if (row.IsRead)
             {
@@ -200,7 +208,7 @@ public static class BulkImportHandler
             if (sum10 % 11 != 0) return null;
             digits = "978" + isbn[..9];
         }
-        else if (isbn.Length == 13 && (isbn.StartsWith("978", StringComparison.Ordinal) || isbn.StartsWith("979", StringComparison.Ordinal)) && isbn.All(char.IsDigit))
+        else if (isbn.Length == 13 && (isbn.StartsWith("978", StringComparison.Ordinal) || isbn.StartsWith("979", StringComparison.Ordinal)) && isbn.All(c => c is >= '0' and <= '9'))
         {
             digits = isbn;
         }
