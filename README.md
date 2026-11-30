@@ -61,7 +61,7 @@ The app container still needs a reachable RavenDB instance (`RavenDb__Url`, `Rav
 
 ## Hosted authentication settings (future)
 
-Auth0 integration is code only; no tenant is configured or exercised here. Without the Local identity, the API requires `Auth0__Domain` (hostname only) and `Auth0__Audience` at startup and expects RS256-signed access tokens. An independently built and served React UI can still use `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, and `VITE_AUTH0_AUDIENCE`; its domain and audience must match the API. The frontend uses the app origin for its callback and logout return URL and calls the API on that same origin. No client secret belongs in the browser.
+Auth0 integration is code only; no tenant is configured or exercised here. Without the Local identity, the API requires `Auth0__Domain` (hostname only) and `Auth0__Audience` at startup and expects RS256-signed access tokens. The hosted React app reads these settings and `Auth0__ClientId` from `/app-config.json` on startup. The frontend uses the app origin for its callback and logout return URL and calls the API on that same origin. No client secret belongs in the browser.
 
 For future standalone API development after hosted authentication is configured, `dotnet run --project backend/MyLittleLibrary.Api` uses `http://localhost:5127` by default; `/health` returns HTTP 200 when ready. For day-to-day development without Auth0, use the Compose command above instead.
 

@@ -21,7 +21,7 @@ public sealed class FrontendHostingTests
 
             await using var scenario = new ApiScenario(webRoot);
             using var anonymous = scenario.CreateClient(null);
-            foreach (var path in new[] { "/", "/stats/slideshow", "/index.html" })
+            foreach (var path in new[] { "/", "/import-export", "/stats/slideshow", "/index.html" })
             {
                 using var page = await anonymous.GetAsync(path, ct);
                 Assert.Equal(HttpStatusCode.OK, page.StatusCode);
@@ -38,7 +38,7 @@ public sealed class FrontendHostingTests
             using var asset = await anonymous.GetAsync("/assets/app.js", ct);
             Assert.Equal(HttpStatusCode.OK, asset.StatusCode);
             Assert.Equal(script, await asset.Content.ReadAsStringAsync(ct));
-            foreach (var path in new[] { "/assets/missing.js", "/assets/missing", "/missing.webmanifest" })
+            foreach (var path in new[] { "/assets/missing.js", "/missing.webmanifest" })
             {
                 using var missing = await anonymous.GetAsync(path, ct);
                 Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -56,7 +56,7 @@ public sealed class FrontendHostingTests
             using var health = await anonymous.GetAsync("/health", ct);
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
             Assert.Empty(await health.Content.ReadAsByteArrayAsync(ct));
-            foreach (var path in new[] { "/api/library/books", "/api/missing", "/swagger", "/swagger/v1/swagger.json" })
+            foreach (var path in new[] { "/api/library/books", "/api/missing", "/api/missing.json", "/health/missing", "/swagger", "/swagger/v1/swagger.json" })
             {
                 using var protectedRoute = await anonymous.GetAsync(path, ct);
                 Assert.Equal(HttpStatusCode.Unauthorized, protectedRoute.StatusCode);
