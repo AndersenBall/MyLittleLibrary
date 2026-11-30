@@ -39,11 +39,11 @@ if (app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
         context.Response.Headers.CacheControl = "no-store";
         var settings = new
         {
-            Domain = configuration["Auth0:Domain"],
-            ClientId = configuration["Auth0:ClientId"],
-            Audience = configuration["Auth0:Audience"]
+            Domain = configuration["Auth0:Domain"]?.Trim(),
+            ClientId = configuration["Auth0:ClientId"]?.Trim(),
+            Audience = configuration["Auth0:Audience"]?.Trim()
         };
-        return new[] { settings.Domain, settings.ClientId, settings.Audience }.Any(string.IsNullOrWhiteSpace)
+        return new[] { settings.Domain, settings.ClientId, settings.Audience }.Any(string.IsNullOrEmpty)
             ? Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable)
             : Results.Ok(settings);
     }).AllowAnonymous().ExcludeFromDescription();

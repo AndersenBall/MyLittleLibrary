@@ -86,9 +86,9 @@ internal sealed class ApiScenario : IAsyncDisposable
                 builder.UseWebRoot(webRoot);
                 builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["Auth0:Domain"] = "login.example.test",
-                    ["Auth0:ClientId"] = "ui-fixture",
-                    ["Auth0:Audience"] = "library-fixture",
+                    ["Auth0:Domain"] = " login.example.test ",
+                    ["Auth0:ClientId"] = " ui-fixture ",
+                    ["Auth0:Audience"] = " library-fixture ",
                     ["Auth0:ClientSecret"] = "not-for-the-browser"
                 }));
             }
