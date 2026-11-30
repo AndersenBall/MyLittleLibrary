@@ -1,4 +1,4 @@
-import type { CatalogEdition, CatalogWork, LibraryApi, StatusObserver } from './api';
+import type { CatalogEdition, LibraryApi, StatusObserver } from './api';
 
 type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null };
 type ImportStatus = 'added' | 'markedRead' | 'readOnly' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'notOwned' | 'failed';
@@ -107,32 +107,27 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
 async function findEdition(api: LibraryApi, query: string, canonical: string, signal: AbortSignal, track: TrackRequest) {
   const works = await track('Catalog search', status => api.searchCatalog(query, signal, status),
     works => `Works returned: ${works.length}.`);
-  const matches = new Map<string, { workId: string; edition: CatalogEdition }>();
-  function collect(work: CatalogWork, editions: CatalogEdition[]) {
-    for (const edition of editions) {
-      if ([...edition.isbn10, ...edition.isbn13].some(value => isbn13(value) === canonical)) {
-        matches.set(edition.editionId, { workId: work.workId, edition });
-      }
-    }
+  function exactMatch(editions: CatalogEdition[]) {
+    return editions.find(edition => [...edition.isbn10, ...edition.isbn13].some(value => isbn13(value) === canonical));
   }
-  for (const work of works) collect(work, work.editions);
   // Prefer the search projection; browse only when it contains no exact ISBN match.
-  if (matches.size === 0) {
-    for (const work of works) {
-      let offset = 0;
-      do {
-        signal.throwIfAborted();
-        const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
-          status => api.getCatalogEditions(work.workId, offset, signal, status),
-          page => `Editions returned: ${page.editions.length}.`);
-        collect(work, page.editions);
-        if (matches.size > 0 || page.nextOffset == null || page.nextOffset <= offset) break;
-        offset = page.nextOffset;
-      } while (true);
-    }
+  for (const { workId, editions } of works) {
+    const edition = exactMatch(editions);
+    if (edition) return { workId, edition };
   }
-  if (matches.size > 1) throw new Error('More than one edition matched this ISBN.');
-  return matches.values().next().value;
+  for (const { workId } of works) {
+    let offset = 0;
+    do {
+      signal.throwIfAborted();
+      const page = await track(`Catalog editions (${workId}, offset ${offset})`,
+        status => api.getCatalogEditions(workId, offset, signal, status),
+        page => `Editions returned: ${page.editions.length}.`);
+      const edition = exactMatch(page.editions);
+      if (edition) return { workId, edition };
+      if (page.nextOffset == null || page.nextOffset <= offset) break;
+      offset = page.nextOffset;
+    } while (true);
+  }
 }
 
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal,

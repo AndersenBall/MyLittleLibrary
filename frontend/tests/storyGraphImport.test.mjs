@@ -91,19 +91,25 @@ test('uses search and the same add and read operations, skips ineligible rows, a
   ]);
 });
 
-test('never adds an unrelated or ambiguous edition, and handles catalog errors per row', async () => {
+test('picks the first exact edition and handles catalog errors per row', async () => {
   const rows = parseStoryGraph(fixture);
+  const writes = [];
   const results = await run([rows[0], rows[6], rows[7]], {
     searchCatalog: async isbn => {
       if (isbn === rows[7].isbn) throw new TypeError('Network error');
-      if (isbn === rows[6].isbn) return work([edition(isbn), edition(isbn, { editionId: 'other-match' })]);
+      if (isbn === rows[6].isbn) return [
+        ...work([edition('9780061120084')]),
+        { workId: 'matching-work', editions: [edition(isbn), edition(isbn, { editionId: 'other-match' })] },
+      ];
       return work([edition('9780061120084')]);
     },
     getCatalogEditions: async () => ({ editions: [edition('9780061120084')], nextOffset: null }),
-    addLibraryBook: never,
-    markBookAsRead: never,
+    addLibraryBook: async (workId, editionId) => writes.push(['add', workId, editionId]),
+    markBookAsRead: async (workId, editionId) => writes.push(['read', workId, editionId]),
   });
-  assert.deepEqual(results.map(result => result.message), ['No catalog edition matched this ISBN.', 'More than one edition matched this ISBN.', undefined]);
+  assert.deepEqual(results.map(result => result.status), ['failed', 'markedRead', 'failed']);
+  assert.equal(results[0].message, 'No catalog edition matched this ISBN.');
+  assert.deepEqual(writes, [['add', 'matching-work', `edition-${rows[6].isbn}`], ['read', 'matching-work', `edition-${rows[6].isbn}`]]);
   assert.equal(results[2].responses.at(-1).message, 'No HTTP response received.');
 });
 
