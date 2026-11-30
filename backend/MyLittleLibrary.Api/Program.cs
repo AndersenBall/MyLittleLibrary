@@ -20,6 +20,15 @@ builder.Services.AddOpenLibrary(contact);
 var app = builder.Build();
 
 app.UseRouting();
+if (app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
+{
+    app.MapGet("/app-config.json", Frontend.GetConfiguration).AllowAnonymous().ExcludeFromDescription();
+    app.MapWhen(Frontend.IsUiRequest, ui =>
+    {
+        ui.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = Frontend.SetStaticCachePolicy });
+        ui.Run(Frontend.ServeAppShell);
+    });
+}
 app.Use(async (context, next) =>
 {
     if (context.GetEndpoint() is { } endpoint && endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null)

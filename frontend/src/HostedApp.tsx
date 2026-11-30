@@ -1,5 +1,5 @@
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import App from './App';
 import { createLibraryApi } from './api';
 import { paths, routeForPath } from './routes';
@@ -34,10 +34,27 @@ function SignedInApp() {
   </main>;
 }
 
+type Auth0Config = { domain?: string | null; clientId?: string | null; audience?: string | null };
+
+const viteConfig = {
+  domain: import.meta.env.VITE_AUTH0_DOMAIN?.trim(),
+  clientId: import.meta.env.VITE_AUTH0_CLIENT_ID?.trim(),
+  audience: import.meta.env.VITE_AUTH0_AUDIENCE?.trim(),
+};
+
 export default function HostedApp() {
-  const domain = import.meta.env.VITE_AUTH0_DOMAIN?.trim();
-  const clientId = import.meta.env.VITE_AUTH0_CLIENT_ID?.trim();
-  const audience = import.meta.env.VITE_AUTH0_AUDIENCE?.trim();
+  const [config, setConfig] = useState<Auth0Config | null>(
+    viteConfig.domain && viteConfig.clientId && viteConfig.audience ? viteConfig : null,
+  );
+  useEffect(() => {
+    if (viteConfig.domain && viteConfig.clientId && viteConfig.audience) return;
+    void fetch('/app-config.json')
+      .then(response => response.ok ? response.json() as Promise<Auth0Config> : {})
+      .then(settings => setConfig(settings ?? {}), () => setConfig({}));
+  }, []);
+
+  if (!config) return <p role="status">Loading sign-in…</p>;
+  const { domain, clientId, audience } = config;
   if (!domain || !clientId || !audience) return <p role="alert">Hosted sign-in is not configured.</p>;
 
   return <Auth0Provider domain={domain} clientId={clientId}

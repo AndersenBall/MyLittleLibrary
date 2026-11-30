@@ -30,11 +30,14 @@ internal sealed class ApiScenario : IAsyncDisposable
 
     public ApiScenario(params string[] expectedCatalogQueries) : this(false, expectedCatalogQueries) { }
 
-    public ApiScenario(bool useLocalIdentity, params string[] expectedCatalogQueries)
+    public ApiScenario(bool useLocalIdentity, params string[] expectedCatalogQueries) : this(useLocalIdentity, expectedCatalogQueries, null) { }
+    public ApiScenario(DirectoryInfo webRoot) : this(false, [], webRoot.FullName) { }
+
+    private ApiScenario(bool useLocalIdentity, string[] expectedCatalogQueries, string? webRoot)
     {
         Catalog = new OpenLibraryHandler(expectedCatalogQueries);
         Store = driver.CreateStore();
-        factory = new ApiFactory(Store, Catalog, useLocalIdentity);
+        factory = new ApiFactory(Store, Catalog, useLocalIdentity, webRoot);
         this.useLocalIdentity = useLocalIdentity;
     }
 
@@ -64,7 +67,7 @@ internal sealed class ApiScenario : IAsyncDisposable
         }
     }
 
-    private sealed class ApiFactory(IDocumentStore store, OpenLibraryHandler catalog, bool useLocalIdentity) : WebApplicationFactory<Program>
+    private sealed class ApiFactory(IDocumentStore store, OpenLibraryHandler catalog, bool useLocalIdentity, string? webRoot) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -78,6 +81,17 @@ internal sealed class ApiScenario : IAsyncDisposable
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            if (webRoot is not null)
+            {
+                builder.UseWebRoot(webRoot);
+                builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Auth0:Domain"] = "login.example.test",
+                    ["Auth0:ClientId"] = "ui-fixture",
+                    ["Auth0:Audience"] = "library-fixture",
+                    ["Auth0:ClientSecret"] = "not-for-the-browser"
+                }));
+            }
             builder.ConfigureTestServices(services =>
             {
                 if (!useLocalIdentity)
