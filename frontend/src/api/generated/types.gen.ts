@@ -20,6 +20,26 @@ export type BookDetails = {
     endDate?: string | null;
 };
 
+export type BulkImportRequest = {
+    rows: Array<BulkImportRow>;
+};
+
+export type BulkImportResponse = {
+    results: Array<BulkImportResult>;
+};
+
+export type BulkImportResult = {
+    status: string;
+    message?: string | null;
+};
+
+export type BulkImportRow = {
+    isbn: string;
+    isOwned: boolean;
+    isRead: boolean;
+    rating?: number | null;
+};
+
 export type CatalogEdition = {
     editionId: string;
     title: string;
@@ -294,6 +314,29 @@ export type AddLibraryBookResponses = {
 };
 
 export type AddLibraryBookResponse = AddLibraryBookResponses[keyof AddLibraryBookResponses];
+
+export type BulkImportLibraryBooksData = {
+    body: BulkImportRequest;
+    path?: never;
+    query?: never;
+    url: '/api/library/bulk-import';
+};
+
+export type BulkImportLibraryBooksErrors = {
+    /**
+     * Unsupported Media Type
+     */
+    415: unknown;
+};
+
+export type BulkImportLibraryBooksResponses = {
+    /**
+     * OK
+     */
+    200: BulkImportResponse;
+};
+
+export type BulkImportLibraryBooksResponse = BulkImportLibraryBooksResponses[keyof BulkImportLibraryBooksResponses];
 
 export type RemoveLibraryBookData = {
     body?: never;

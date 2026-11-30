@@ -63,6 +63,10 @@ library.MapPost("/books", LibraryHandler.AddBook)
     .ProducesProblem(StatusCodes.Status409Conflict)
     .Produces(StatusCodes.Status415UnsupportedMediaType)
     .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+library.MapPost("/bulk-import", BulkImportHandler.Import)
+    .WithName("bulkImportLibraryBooks")
+    .Produces<BulkImportResponse>()
+    .Produces(StatusCodes.Status415UnsupportedMediaType);
 library.MapDelete("/books/{editionId}", LibraryHandler.RemoveBook)
     .WithName("removeLibraryBook");
 

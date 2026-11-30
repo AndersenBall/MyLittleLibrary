@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddLibraryBookData, AddLibraryBookErrors, AddLibraryBookResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryBooksData, GetLibraryBooksResponses, GetLibraryStatsData, GetLibraryStatsResponses, GetReadBooksData, GetReadBooksResponses, MarkBookAsReadData, MarkBookAsReadErrors, MarkBookAsReadResponses, RemoveLibraryBookData, RemoveLibraryBookErrors, RemoveLibraryBookResponses, RemoveReadBookData, RemoveReadBookErrors, RemoveReadBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
+import type { AddLibraryBookData, AddLibraryBookErrors, AddLibraryBookResponses, BulkImportLibraryBooksData, BulkImportLibraryBooksErrors, BulkImportLibraryBooksResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryBooksData, GetLibraryBooksResponses, GetLibraryStatsData, GetLibraryStatsResponses, GetReadBooksData, GetReadBooksResponses, MarkBookAsReadData, MarkBookAsReadErrors, MarkBookAsReadResponses, RemoveLibraryBookData, RemoveLibraryBookErrors, RemoveLibraryBookResponses, RemoveReadBookData, RemoveReadBookErrors, RemoveReadBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -28,6 +28,15 @@ export const getLibraryBooks = <ThrowOnError extends boolean = false>(options?: 
 
 export const addLibraryBook = <ThrowOnError extends boolean = false>(options: Options<AddLibraryBookData, ThrowOnError>): RequestResult<AddLibraryBookResponses, AddLibraryBookErrors, ThrowOnError> => (options.client ?? client).post<AddLibraryBookResponses, AddLibraryBookErrors, ThrowOnError>({
     url: '/api/library/books',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const bulkImportLibraryBooks = <ThrowOnError extends boolean = false>(options: Options<BulkImportLibraryBooksData, ThrowOnError>): RequestResult<BulkImportLibraryBooksResponses, BulkImportLibraryBooksErrors, ThrowOnError> => (options.client ?? client).post<BulkImportLibraryBooksResponses, BulkImportLibraryBooksErrors, ThrowOnError>({
+    url: '/api/library/bulk-import',
     ...options,
     headers: {
         'Content-Type': 'application/json',

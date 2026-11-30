@@ -118,6 +118,8 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .import-form input, .import-form progress { max-width: 100%; }
 .import-form progress { width: 100%; accent-color: #2f5b4b; }
 .import-form summary { cursor: pointer; }
+.import-activity ul, .import-activity ol { margin: 6px 0 0; padding-inline-start: 24px; }
+.import-activity ol > li + li { margin-block-start: 12px; }
 .hint-icon { display: block; margin-bottom: 13px; color: #bd9672; font-size: 2.5rem; }
 .results-list { max-width: 850px; display: grid; gap: 15px; margin-top: 30px; }
 .work-group { border: 1px solid #e7e7df; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px rgba(48,62,51,.035); overflow: hidden; }
