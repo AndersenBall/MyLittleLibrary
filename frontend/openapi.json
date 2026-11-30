@@ -262,6 +262,39 @@
         }
       }
     },
+    "/api/library/bulk-import": {
+      "post": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "bulkImportLibraryBooks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkImportResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          }
+        }
+      }
+    },
     "/api/library/books/{editionId}": {
       "delete": {
         "tags": [
@@ -549,6 +582,73 @@
           "endDate": {
             "type": "string",
             "format": "date",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkImportRequest": {
+        "required": [
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkImportRow"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkImportResponse": {
+        "required": [
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkImportResult"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkImportResult": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkImportRow": {
+        "required": [
+          "isbn",
+          "isRead"
+        ],
+        "type": "object",
+        "properties": {
+          "isbn": {
+            "type": "string"
+          },
+          "isRead": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": "number",
+            "format": "double",
             "nullable": true
           }
         },

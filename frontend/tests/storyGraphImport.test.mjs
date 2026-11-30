@@ -9,7 +9,8 @@ const work = (editions) => [{ workId: 'work-id', editions }];
 
 async function run(rows, api, signal = new AbortController().signal) {
   const results = [];
-  await importStoryGraph(rows, api, signal, result => results.push(result));
+  const bulkImportBooks = async rows => ({ results: rows.map(() => ({ status: 'needsLookup' })) });
+  await importStoryGraph(rows, { bulkImportBooks, ...api }, signal, result => results.push(result));
   return results;
 }
 
@@ -62,7 +63,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
   const results = await run(parseStoryGraph(fixture), api);
   assert.deepEqual(results.map(result => result.status), [
     'markedRead', 'existing', 'audio', 'invalidIsbn', 'invalidIsbn', 'invalidIsbn', 'existing',
-    'failed', 'added', 'markedRead', 'markedRead', 'failed', 'readFailed', 'added',
+    'failed', 'added', 'markedRead', 'markedRead', 'failed', 'readFailed', 'existing',
   ]);
   assert.match(results[7].message, /No catalog edition matched/);
   assert.match(results[11].message, /add this edition/);
@@ -73,7 +74,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
     'search:9780141439518', 'add:edition-9780141439518', 'read:edition-9780141439518',
     'search:9780140449136', 'add:edition-9780140449136',
     'search:9780679783268', 'add:edition-9780679783268', 'read:edition-9780679783268',
-    'search:9780743273565', 'add:edition-9780743273565',
+    'search:9780743273565',
   ]);
 });
 
@@ -108,6 +109,7 @@ test('forwards cancellation to writes and stops even if an in-flight write compl
     const controller = new AbortController();
     const calls = [];
     const api = {
+      bulkImportBooks: async rows => ({ results: rows.map(() => ({ status: 'needsLookup' })) }),
       searchCatalog: async isbn => work([edition(isbn)]),
       getCatalogEditions: never,
       addLibraryBook: async (_workId, _editionId, signal) => {
@@ -125,6 +127,52 @@ test('forwards cancellation to writes and stops even if an in-flight write compl
     assert.ok(calls.every(([, signal]) => signal === controller.signal));
     assert.deepEqual(results, []);
   }
+});
+
+test('bulk imports eligible rows once and searches only misses', async () => {
+  const rows = parseStoryGraph(fixture);
+  const calls = [];
+  const results = await run([rows[0], rows[2], rows[3], rows[6], rows[7]], {
+    bulkImportBooks: async (batch, signal) => {
+      assert.equal(signal.aborted, false);
+      assert.deepEqual(batch, [
+        { isbn: rows[0].isbn, isRead: true, rating: 3.5 },
+        { isbn: rows[6].isbn, isRead: true, rating: 5 },
+        { isbn: rows[7].isbn, isRead: true, rating: 1 },
+      ]);
+      calls.push('bulk');
+      return { results: [{ status: 'markedRead' }, { status: 'existing' }, { status: 'needsLookup' }] };
+    },
+    searchCatalog: async isbn => { calls.push(`search:${isbn}`); return work([edition(isbn)]); },
+    getCatalogEditions: never,
+    addLibraryBook: async () => calls.push('add'),
+    markBookAsRead: async () => calls.push('read'),
+  });
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'audio', 'invalidIsbn', 'existing', 'markedRead']);
+  assert.deepEqual(calls, ['bulk', `search:${rows[7].isbn}`, 'add', 'read']);
+});
+
+test('does not retry writes after a failed or incomplete bulk request', async () => {
+  const rows = parseStoryGraph(fixture).slice(0, 1);
+  for (const bulkImportBooks of [async () => { throw new Error('bulk failed'); }, async () => ({ results: [] })]) {
+    await assert.rejects(run(rows, { bulkImportBooks, searchCatalog: never, addLibraryBook: never }), /bulk failed|unexpected number/);
+  }
+});
+
+test('cancellation during bulk import stops all fallback requests', async () => {
+  const controller = new AbortController();
+  const rows = parseStoryGraph(fixture).slice(0, 1);
+  const results = [];
+  await assert.rejects(importStoryGraph(rows, {
+    bulkImportBooks: async (_rows, signal) => {
+      assert.equal(signal, controller.signal);
+      controller.abort();
+      return { results: [{ status: 'needsLookup' }] };
+    },
+    searchCatalog: never,
+    addLibraryBook: never,
+  }, controller.signal, result => results.push(result)), { name: 'AbortError' });
+  assert.deepEqual(results, []);
 });
 
 const privateFixture = process.env.STORYGRAPH_PRIVATE_FIXTURE;

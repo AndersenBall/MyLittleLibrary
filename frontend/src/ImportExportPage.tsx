@@ -47,7 +47,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     <div className="page-heading compact"><div><p className="eyebrow">Move your books</p><h1>Import / Export</h1><p className="lede">Bring your books from StoryGraph into My Little Library.</p></div></div>
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
-      <p>Books are matched by ISBN. Audiobooks, rows without a valid ISBN, and editions already in your library are skipped.</p>
+      <p>Books are matched by ISBN. Audiobooks, rows without a valid ISBN, and editions already in your library or Read Books are skipped.</p>
       <p>Newly added books marked as finished also go to Read Books, even without a rating. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {

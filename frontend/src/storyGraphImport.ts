@@ -106,18 +106,34 @@ async function findEdition(api: LibraryApi, query: string, canonical: string, si
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal, onResult: (result: ImportResult) => void) {
   const handledIsbns = new Set<string>();
   const handledEditions = new Set<string>();
+  const eligible = rows.flatMap((row, index) => {
+    const canonical = isbn13(row.isbn);
+    return !['audio', 'audiobook', 'audio book'].includes(row.format) && canonical
+      ? [{ index, isbn: canonical, isRead: row.status === 'read', rating: row.rating }]
+      : [];
+  });
+  signal.throwIfAborted();
+  const bulk = eligible.length ? await api.bulkImportBooks(eligible.map(({ isbn, isRead, rating }) => ({ isbn, isRead, rating })), signal) : { results: [] };
+  signal.throwIfAborted();
+  if (bulk.results.length !== eligible.length) throw new Error('The bulk import returned an unexpected number of results.');
+  const bulkByRow = new Map(eligible.map(({ index }, i) => [index, bulk.results[i]]));
 
-  async function importRow(row: StoryGraphRow): Promise<ImportStatus> {
+  async function importRow(row: StoryGraphRow, index: number): Promise<ImportStatus> {
     if (['audio', 'audiobook', 'audio book'].includes(row.format)) return 'audio';
     const canonical = isbn13(row.isbn);
     if (!canonical) return 'invalidIsbn';
+    const local = bulkByRow.get(index);
+    if (!local) throw new Error('The bulk import omitted this row.');
+    if (local.status === 'failed') throw new Error(local.message || 'Couldn’t import this edition.');
+    if (local.status === 'added' || local.status === 'markedRead' || local.status === 'existing') return local.status;
+    if (local.status !== 'needsLookup') throw new Error('The bulk import returned an unknown result.');
     if (handledIsbns.has(canonical)) return 'existing';
 
     const match = await findEdition(api, row.isbn.replace(/[\s-]/g, '').toUpperCase(), canonical, signal);
     signal.throwIfAborted();
     if (!match) throw new Error('No catalog edition matched this ISBN.');
     const { workId, edition } = match;
-    const existing = edition.alreadyAdded || handledEditions.has(edition.editionId);
+    const existing = edition.alreadyAdded || edition.alreadyRead || handledEditions.has(edition.editionId);
     if (!existing) {
       try { await api.addLibraryBook(workId, edition.editionId, signal); }
       catch { throw new Error('Couldn’t add this edition to the library.'); }
@@ -133,12 +149,12 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   }
 
   // The normal catalog and add paths share the same upstream rate limit.
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     signal.throwIfAborted();
     const { title, isbn } = row;
     let result: ImportResult;
     try {
-      result = { title, isbn, status: await importRow(row) };
+      result = { title, isbn, status: await importRow(row, index) };
     } catch (error) {
       result = { title, isbn, status: 'failed', message: error instanceof Error ? error.message : 'Catalog lookup failed.' };
     }
