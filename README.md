@@ -47,9 +47,21 @@ The full-work import model requires a fresh database. There is no migration from
 
 On `realtornow-jeb`, private Tailscale Serve maps [the React app](https://realtornow-jeb.tail69be98.ts.net:8445/) to `127.0.0.1:18081` and [Swagger](https://realtornow-jeb.tail69be98.ts.net:8444/swagger) to `127.0.0.1:18080`.
 
+## Build the combined application image
+
+From the repository root:
+
+```sh
+docker build -t mylittlelibrary-app:local .
+```
+
+The image builds React and publishes its static assets with the ASP.NET Core API. One ASP.NET Core process serves the UI, `/api`, and `/health` on port `8080`. The browser uses the same origin for both the UI and API; no Vite server or Node.js runtime is needed. The development Compose workflow above is unchanged.
+
+The app container still needs a reachable RavenDB instance (`RavenDb__Url`, `RavenDb__Database`). Set `Auth0__Domain`, `Auth0__Audience`, and `Auth0__ClientId` at container runtime. ASP.NET Core exposes only these public Auth0 values to the UI, so the same image can use different values in QA and production. This command builds the image only; it does not provision or deploy either environment.
+
 ## Hosted authentication settings (future)
 
-Auth0 integration is code only; no tenant is configured or exercised here. Without the Local identity, the API requires `Auth0__Domain` (hostname only) and `Auth0__Audience` at startup and expects RS256-signed access tokens. The hosted React build needs `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, and `VITE_AUTH0_AUDIENCE`. Set the same domain and API audience on both sides. The frontend uses the app origin for its callback and logout return URL and calls the API on that same origin. No client secret belongs in the browser.
+Auth0 integration is code only; no tenant is configured or exercised here. Without the Local identity, the API requires `Auth0__Domain` (hostname only) and `Auth0__Audience` at startup and expects RS256-signed access tokens. The hosted React app reads these settings and `Auth0__ClientId` from `/app-config.json` on startup. The frontend uses the app origin for its callback and logout return URL and calls the API on that same origin. No client secret belongs in the browser.
 
 For future standalone API development after hosted authentication is configured, `dotnet run --project backend/MyLittleLibrary.Api` uses `http://localhost:5127` by default; `/health` returns HTTP 200 when ready. For day-to-day development without Auth0, use the Compose command above instead.
 

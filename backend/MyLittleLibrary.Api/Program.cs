@@ -19,6 +19,7 @@ builder.Services.AddOpenLibrary(contact);
 
 var app = builder.Build();
 
+app.UseFrontendHosting();
 app.UseRouting();
 app.Use(async (context, next) =>
 {

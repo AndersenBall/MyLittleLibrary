@@ -1,5 +1,5 @@
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
-import { useMemo, useState } from 'react';
+import { use, useMemo, useState } from 'react';
 import App from './App';
 import { createLibraryApi } from './api';
 import { paths, routeForPath } from './routes';
@@ -34,11 +34,16 @@ function SignedInApp() {
   </main>;
 }
 
+type Auth0Config = { domain: string; clientId: string; audience: string };
+
+const configRequest = fetch('/app-config.json')
+  .then(response => response.ok ? response.json() as Promise<Auth0Config> : null)
+  .catch(() => null);
+
 export default function HostedApp() {
-  const domain = import.meta.env.VITE_AUTH0_DOMAIN?.trim();
-  const clientId = import.meta.env.VITE_AUTH0_CLIENT_ID?.trim();
-  const audience = import.meta.env.VITE_AUTH0_AUDIENCE?.trim();
-  if (!domain || !clientId || !audience) return <p role="alert">Hosted sign-in is not configured.</p>;
+  const config = use(configRequest);
+  if (!config) return <p role="alert">Hosted sign-in is not configured.</p>;
+  const { domain, clientId, audience } = config;
 
   return <Auth0Provider domain={domain} clientId={clientId}
     authorizationParams={{ redirect_uri: window.location.origin, audience }}
