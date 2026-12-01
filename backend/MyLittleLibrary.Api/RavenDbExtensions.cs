@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Exceptions;
@@ -12,8 +13,19 @@ internal static class RavenDbExtensions
         var url = builder.Configuration["RavenDb:Url"] ?? "http://ravendb:8080";
         var database = builder.Configuration["RavenDb:Database"] ?? "MyLittleLibrary";
 
+        var certificatePath = builder.Configuration["RavenDb:CertificatePath"];
+        var certificatePassword = builder.Configuration["RavenDb:CertificatePassword"];
+
         builder.Services.AddSingleton<IDocumentStore>(_ =>
-            new DocumentStore { Urls = [url], Database = database }.Initialize());
+            new DocumentStore
+            {
+                Urls = [url],
+                Database = database,
+                Certificate = string.IsNullOrWhiteSpace(certificatePath)
+                    ? null
+                    : X509CertificateLoader.LoadPkcs12FromFile(
+                        certificatePath, certificatePassword, X509KeyStorageFlags.EphemeralKeySet)
+            }.Initialize());
         builder.Services.AddHostedService<RavenDatabaseInitializer>();
 
         return builder;
