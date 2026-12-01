@@ -11,6 +11,7 @@ import {
 import { RatingDialog, Stars } from '../books/BookRating';
 import { BookDetailsDialog, type BookCollection } from '../books/BookDetailsDialog';
 import ImportExportPage from '../import-export/ImportExportPage';
+import { countFinishedInPastYear } from './readingTotals';
 import { paths, routeForPath, type Route } from './routes';
 
 const StatsPage = lazy(() => import('../stats/StatsPage'));
@@ -66,7 +67,18 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
 
   return <section className="page library-page">
-    <div className="page-heading"><div><p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p><h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1><p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p></div><button className="button button-primary" type="button" onClick={() => navigate('add')}>＋ Add Books</button></div>
+    <div className="page-heading">
+      <div>
+        <p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p>
+        <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1>
+        <p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p>
+        {state === 'ready' && <p className="gallery-totals">{readingHistory ? <>
+          <span>Finished in the past year: <strong>{countFinishedInPastYear(books).toLocaleString()}</strong></span>
+          <span>Read all time: <strong>{books.length.toLocaleString()}</strong></span>
+        </> : <span>Books in your library: <strong>{books.length.toLocaleString()}</strong></span>}</p>}
+      </div>
+      <button className="button button-primary" type="button" onClick={() => navigate('add')}>＋ Add Books</button>
+    </div>
     {state === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
     {state === 'error' && <div className="status-panel error" role="alert"><strong>We couldn’t load your {collection}.</strong><span>Check your connection and try again.</span><button className="button button-secondary" type="button" onClick={() => void load()}>Retry</button></div>}
     {state === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{readingHistory ? 'No read books yet' : 'Your shelf is waiting'}</h2><p>{readingHistory ? 'Find a book you’ve finished in the catalog and mark it as read.' : 'Search the catalog to find your next favorite book, then add it here.'}</p><button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button></div>}
@@ -82,8 +94,8 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         setBooks(current => current.filter(book => book.editionId !== selected.editionId));
         heading.current?.focus();
       }}
-      onReviewChange={rating => {
-        if (readingHistory) setBooks(current => current.map(book => book.editionId === selected.editionId ? { ...book, rating } : book));
+      onReviewChange={({ rating, endDate }) => {
+        if (readingHistory) setBooks(current => current.map(book => book.editionId === selected.editionId ? { ...book, rating, endDate } : book));
       }} />}
   </section>;
 }
