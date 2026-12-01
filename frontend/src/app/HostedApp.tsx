@@ -1,7 +1,7 @@
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react';
 import { use, useMemo, useState } from 'react';
 import App from './App';
-import { createLibraryApi } from './api';
+import { createLibraryApi } from '../api/api';
 import { paths, routeForPath } from './routes';
 
 function SignedInApp() {

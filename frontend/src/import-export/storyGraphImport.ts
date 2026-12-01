@@ -1,4 +1,4 @@
-import type { CatalogEdition, LibraryApi, StatusObserver } from './api';
+import type { CatalogEdition, LibraryApi, StatusObserver } from '../api/api';
 
 type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null };
 type ImportStatus = 'added' | 'markedRead' | 'readOnly' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'notOwned' | 'failed';

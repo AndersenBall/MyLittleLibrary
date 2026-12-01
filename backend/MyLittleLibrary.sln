@@ -5,7 +5,7 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyLittleLibrary.Api", "MyLittleLibrary.Api\MyLittleLibrary.Api.csproj", "{2FF28898-C508-45F5-A024-37D9CF66BE37}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyLittleLibrary.IntegrationTests", "..\tests\MyLittleLibrary.IntegrationTests\MyLittleLibrary.IntegrationTests.csproj", "{29CE1DA9-D7AB-41CF-8A43-BC5E84A10A21}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyLittleLibrary.IntegrationTests", "MyLittleLibrary.IntegrationTests\MyLittleLibrary.IntegrationTests.csproj", "{29CE1DA9-D7AB-41CF-8A43-BC5E84A10A21}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

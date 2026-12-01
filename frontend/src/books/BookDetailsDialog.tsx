@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage, type BookDetails, type LibraryApi } from './api';
+import { apiMessage, type BookDetails, type LibraryApi } from '../api/api';
 import { RatingDialog, Stars } from './BookRating';
 
 export type BookCollection = 'library' | 'read books';

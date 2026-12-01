@@ -7,13 +7,13 @@ import {
   type GalleryBook,
   type LibraryApi,
   type ReadGalleryBook,
-} from './api';
-import { RatingDialog, Stars } from './BookRating';
-import { BookDetailsDialog, type BookCollection } from './BookDetailsDialog';
-import ImportExportPage from './ImportExportPage';
+} from '../api/api';
+import { RatingDialog, Stars } from '../books/BookRating';
+import { BookDetailsDialog, type BookCollection } from '../books/BookDetailsDialog';
+import ImportExportPage from '../import-export/ImportExportPage';
 import { paths, routeForPath, type Route } from './routes';
 
-const StatsPage = lazy(() => import('./StatsPage'));
+const StatsPage = lazy(() => import('../stats/StatsPage'));
 
 function routeFromLocation(): Route {
   return routeForPath(window.location.pathname);
