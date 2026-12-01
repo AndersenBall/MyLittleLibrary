@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { apiMessage, type LibraryApi } from './api';
+import { apiMessage, type LibraryApi } from '../api/api';
 import { importStatusLabels, importStoryGraph, parseStoryGraph, type ImportProgress, type ImportResponse, type ImportResult } from './storyGraphImport';
 
 function bookName({ title, isbn }: Pick<ImportResult, 'title' | 'isbn'>) {

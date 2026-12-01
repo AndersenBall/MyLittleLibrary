@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { importStoryGraph, parseStoryGraph } from '../src/storyGraphImport.ts';
+import { importStoryGraph, parseStoryGraph } from '../src/import-export/storyGraphImport.ts';
 
 const fixture = readFileSync(new URL('./fixtures/storygraph.csv', import.meta.url), 'utf8');
 const edition = (isbn, props = {}) => ({ editionId: `edition-${isbn}`, isbn13: [isbn], isbn10: [], ...props });

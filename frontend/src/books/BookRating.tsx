@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage, type BookReview } from './api';
+import { apiMessage, type BookReview } from '../api/api';
 
 const ratings = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 const star = '12,2 15,8.6 22.2,9.5 16.9,14.5 18.3,21.8 12,18.1 5.7,21.8 7.1,14.5 1.8,9.5 9,8.6';

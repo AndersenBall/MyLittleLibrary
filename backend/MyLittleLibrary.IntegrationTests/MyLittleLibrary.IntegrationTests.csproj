@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../backend/MyLittleLibrary.Api/MyLittleLibrary.Api.csproj" />
+    <ProjectReference Include="../MyLittleLibrary.Api/MyLittleLibrary.Api.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,7 @@
-import { createClient } from './api/generated/client';
-import type { BulkImportRow, MarkBookAsReadRequest, UpdateBookReviewRequest } from './api/generated/types.gen';
-import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './api/generated/sdk.gen';
-export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './api/generated/types.gen';
+import { createClient } from './generated/client';
+import type { BulkImportRow, MarkBookAsReadRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './generated/sdk.gen';
+export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './generated/types.gen';
 export type BookReview = UpdateBookReviewRequest;
 export type StatusObserver = (status: number) => void;
 

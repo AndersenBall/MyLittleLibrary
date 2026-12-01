@@ -25,5 +25,5 @@ jobs:
         run: dotnet build backend/MyLittleLibrary.sln --configuration Release --no-restore
       - name: Run backend integration tests
         run: >
-          dotnet test tests/MyLittleLibrary.IntegrationTests/MyLittleLibrary.IntegrationTests.csproj
+          dotnet test backend/MyLittleLibrary.sln
           --configuration Release --no-build
