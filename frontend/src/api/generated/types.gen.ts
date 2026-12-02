@@ -13,7 +13,7 @@ export type BookDetails = {
     edition: LibraryEdition;
     work: LibraryBook;
     inLibrary: boolean;
-    isRead: boolean;
+    readingState?: ReadingState;
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
@@ -51,7 +51,7 @@ export type CatalogEdition = {
     coverUrl?: string | null;
     editionUrl: string;
     alreadyAdded: boolean;
-    alreadyRead: boolean;
+    readingState?: ReadingState;
     description?: string | null;
 };
 
@@ -132,6 +132,7 @@ export type LibraryStats = {
 export type MarkBookAsReadRequest = {
     workId: string;
     editionId: string;
+    state: ReadingState;
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
@@ -152,11 +153,14 @@ export type ReadGalleryBook = {
     title: string;
     authors: Array<string>;
     coverUrl?: string | null;
+    state: ReadingState;
     rating?: number | null;
 };
 
+export type ReadingState = 'Read' | 'ToBeRead' | 'CurrentlyReading' | 'DidNotFinish';
+
 export type UpdateBookReviewRequest = {
-    rating: number;
+    rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
     endDate?: string | null;

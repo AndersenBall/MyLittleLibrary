@@ -41,7 +41,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
       if (isbn === '9780544003415') return [];
       if (isbn === '9780307474278') return work([edition('9780061120084')]);
       if (isbn === '9780140328721') return work([edition(isbn, { isbn13: [], isbn10: ['0140328726'] })]);
-      return work([edition(isbn, { alreadyAdded: isbn === '9780439064873', alreadyRead: isbn === '9780743273565' })]);
+      return work([edition(isbn, { alreadyAdded: isbn === '9780439064873', readingState: isbn === '9780743273565' ? 'CurrentlyReading' : undefined })]);
     },
     getCatalogEditions: async (workId, offset) => {
       assert.equal(workId, 'work-id');
@@ -64,7 +64,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
         status(503);
         throw { title: 'Open Library is temporarily unavailable.' };
       }
-      assert.deepEqual(review, { rating: id === 'edition-9780140328721' ? 3.5 : null });
+      assert.deepEqual(review, { state: 'Read', rating: id === 'edition-9780140328721' ? 3.5 : null });
     },
   };
 

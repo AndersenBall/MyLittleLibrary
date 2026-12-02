@@ -548,7 +548,6 @@
         "required": [
           "edition",
           "inLibrary",
-          "isRead",
           "work"
         ],
         "type": "object",
@@ -562,8 +561,8 @@
           "inLibrary": {
             "type": "boolean"
           },
-          "isRead": {
-            "type": "boolean"
+          "readingState": {
+            "$ref": "#/components/schemas/ReadingState"
           },
           "rating": {
             "type": "number",
@@ -661,7 +660,6 @@
       "CatalogEdition": {
         "required": [
           "alreadyAdded",
-          "alreadyRead",
           "editionId",
           "editionUrl",
           "isbn10",
@@ -714,8 +712,8 @@
           "alreadyAdded": {
             "type": "boolean"
           },
-          "alreadyRead": {
-            "type": "boolean"
+          "readingState": {
+            "$ref": "#/components/schemas/ReadingState"
           },
           "description": {
             "type": "string",
@@ -1039,6 +1037,7 @@
       "MarkBookAsReadRequest": {
         "required": [
           "editionId",
+          "state",
           "workId"
         ],
         "type": "object",
@@ -1048,6 +1047,9 @@
           },
           "editionId": {
             "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReadingState"
           },
           "rating": {
             "type": "number",
@@ -1102,6 +1104,7 @@
         "required": [
           "authors",
           "editionId",
+          "state",
           "title"
         ],
         "type": "object",
@@ -1122,6 +1125,9 @@
             "type": "string",
             "nullable": true
           },
+          "state": {
+            "$ref": "#/components/schemas/ReadingState"
+          },
           "rating": {
             "type": "number",
             "format": "double",
@@ -1130,15 +1136,22 @@
         },
         "additionalProperties": false
       },
-      "UpdateBookReviewRequest": {
-        "required": [
-          "rating"
+      "ReadingState": {
+        "enum": [
+          "Read",
+          "ToBeRead",
+          "CurrentlyReading",
+          "DidNotFinish"
         ],
+        "type": "string"
+      },
+      "UpdateBookReviewRequest": {
         "type": "object",
         "properties": {
           "rating": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "nullable": true
           },
           "reviewComment": {
             "type": "string",

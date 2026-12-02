@@ -297,6 +297,8 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
                 {
                     "OL100001M" => HobbitEdition,
                     "OL100002M" => """{ "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "languages": [{ "key": "/languages/fre" }, { "key": "/languages/eng" }], "publish_date": "May 2015", "number_of_pages": 352, "description": "An illustrated description." }""",
+                    "OL100006M" => """{ "key": "/books/OL100006M", "title": "The Hobbit (special edition)", "languages": [{ "key": "/languages/eng" }] }""",
+                    "OL100007M" => """{ "key": "/books/OL100007M", "title": "The Hobbit (collectors edition)", "languages": [{ "key": "/languages/eng" }] }""",
                     "OL100004M" or "OL100005M" => $$"""{ "key": "/books/{{id}}", "title": "The Hobbit (French)", "languages": [{ "key": "/languages/fre" }] }""",
                     _ => $$"""{ "key": "/books/{{id}}", "title": "The Hobbit (paperback)" }"""
                 }));

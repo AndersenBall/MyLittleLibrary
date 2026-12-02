@@ -197,7 +197,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     signal.throwIfAborted();
     if (!match) throw new Error('No catalog edition matched this ISBN.');
     const { workId, edition } = match;
-    const existing = edition.alreadyAdded || edition.alreadyRead || handledEditions.has(edition.editionId);
+    const existing = edition.alreadyAdded || edition.readingState != null || handledEditions.has(edition.editionId);
     if (!existing && row.owned === 'yes') {
       await track('Add to My Library', status => api.addLibraryBook(workId, edition.editionId, signal, status));
     }
@@ -206,7 +206,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     handledEditions.add(edition.editionId);
     if (existing) return 'existing';
     if (row.status !== 'read') return 'added';
-    try { await track('Mark as read', status => api.markBookAsRead(workId, edition.editionId, { rating: row.rating }, signal, status)); }
+    try { await track('Mark as read', status => api.markBookAsRead(workId, edition.editionId, { state: 'Read', rating: row.rating }, signal, status)); }
     catch (error) {
       if (row.owned === 'yes') return 'readFailed';
       handledIsbns.delete(canonical);

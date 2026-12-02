@@ -22,10 +22,10 @@ public sealed class BulkImportTests
         using (var add = await api.Client.PostAsJsonAsync(BooksPath, new { workId = "OL20000W", editionId = "OL200002M" }, Ct))
             Assert.Equal(HttpStatusCode.Created, add.StatusCode);
         using (var read = await api.Client.PostAsJsonAsync(ReadPath,
-            new { workId = "OL20000W", editionId = "OL200002M", rating = 4.5m }, Ct))
+            new { workId = "OL20000W", editionId = "OL200002M", state = ReadingState.Read, rating = 4.5m }, Ct))
             Assert.Equal(HttpStatusCode.NoContent, read.StatusCode);
         using (var readOnly = await api.Client.PostAsJsonAsync(ReadPath,
-            new { workId = "OL20000W", editionId = "OL200003M", rating = 2m }, Ct))
+            new { workId = "OL20000W", editionId = "OL200003M", state = ReadingState.Read, rating = 2m }, Ct))
             Assert.Equal(HttpStatusCode.NoContent, readOnly.StatusCode);
 
         using var response = await api.Client.PostAsJsonAsync(BulkPath, new
@@ -58,11 +58,13 @@ public sealed class BulkImportTests
             var newRead = await session.LoadAsync<ReadingHistoryEntry>(
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
             Assert.NotNull(newRead);
+            Assert.Equal(ReadingState.Read, newRead!.State);
             Assert.Equal(3.5m, newRead!.Rating);
 
             var preserved = await session.LoadAsync<ReadingHistoryEntry>(
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200002M"), Ct);
             Assert.NotNull(preserved);
+            Assert.Equal(ReadingState.Read, preserved!.State);
             Assert.Equal(4.5m, preserved!.Rating);
 
             var added = await session.LoadAsync<LibraryEntry>(
@@ -82,7 +84,7 @@ public sealed class BulkImportTests
         using (var add = await api.Client.PostAsJsonAsync(BooksPath, new { workId = "OL20000W", editionId = "OL200002M" }, Ct))
             Assert.Equal(HttpStatusCode.Created, add.StatusCode);
         using (var read = await api.Client.PostAsJsonAsync(ReadPath,
-            new { workId = "OL20000W", editionId = "OL200003M", rating = 4m }, Ct))
+            new { workId = "OL20000W", editionId = "OL200003M", state = ReadingState.Read, rating = 4m }, Ct))
             Assert.Equal(HttpStatusCode.NoContent, read.StatusCode);
 
         using var other = api.CreateClient("another-reader");
@@ -107,8 +109,7 @@ public sealed class BulkImportTests
         {
             var books = await ReadAsync<ReadGalleryBook[]>(readBooks, HttpStatusCode.OK);
             var book = Assert.Single(books);
-            Assert.Equal("OL200003M", book.EditionId);
-            Assert.Equal(1.5m, book.Rating);
+            Assert.Equal(("OL200003M", ReadingState.Read, (decimal?)1.5m), (book.EditionId, book.State, book.Rating));
         }
     }
 
@@ -122,7 +123,7 @@ public sealed class BulkImportTests
             new { workId = "OL20000W", editionId = "OL200002M" }, Ct))
             Assert.Equal(HttpStatusCode.Created, add.StatusCode);
         using (var read = await api.Client.PostAsJsonAsync(ReadPath,
-            new { workId = "OL20000W", editionId = "OL200003M", rating = 2m }, Ct))
+            new { workId = "OL20000W", editionId = "OL200003M", state = ReadingState.Read, rating = 2m }, Ct))
             Assert.Equal(HttpStatusCode.NoContent, read.StatusCode);
 
         using var response = await api.Client.PostAsJsonAsync(BulkPath, new
@@ -150,6 +151,7 @@ public sealed class BulkImportTests
             var readOnly = await session.LoadAsync<ReadingHistoryEntry>(
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
             Assert.NotNull(readOnly);
+            Assert.Equal(ReadingState.Read, readOnly!.State);
             Assert.Equal(4.5m, readOnly!.Rating);
             Assert.Null(await session.LoadAsync<LibraryEntry>(
                 LibraryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
@@ -161,6 +163,7 @@ public sealed class BulkImportTests
             var existingRead = await session.LoadAsync<ReadingHistoryEntry>(
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200003M"), Ct);
             Assert.NotNull(existingRead);
+            Assert.Equal(ReadingState.Read, existingRead!.State);
             Assert.Equal(2m, existingRead!.Rating);
         }
         Assert.Equal(14, await DocumentCountAsync(api)); // 10 catalog documents + 4 owner entries.
@@ -206,8 +209,8 @@ public sealed class BulkImportTests
         using var second = api.Store.OpenAsyncSession();
         Assert.Null(await first.LoadAsync<ReadingHistoryEntry>(id, Ct));
         Assert.Null(await second.LoadAsync<ReadingHistoryEntry>(id, Ct));
-        await first.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", Rating = 4 }, string.Empty, id, Ct);
-        await second.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", Rating = 1 }, string.Empty, id, Ct);
+        await first.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", State = ReadingState.Read, Rating = 4 }, string.Empty, id, Ct);
+        await second.StoreAsync(new ReadingHistoryEntry { OwnerKey = "owner", WorkId = "OL20000W", EditionId = "OL200001M", State = ReadingState.Read, Rating = 1 }, string.Empty, id, Ct);
         await first.SaveChangesAsync(Ct);
         await Assert.ThrowsAsync<ConcurrencyException>(() => second.SaveChangesAsync(Ct));
         using var verify = api.Store.OpenAsyncSession();
