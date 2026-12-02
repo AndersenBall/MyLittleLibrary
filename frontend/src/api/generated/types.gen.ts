@@ -167,6 +167,14 @@ export type ReadGalleryBook = {
 
 export type ReadingState = 'Read' | 'ToBeRead' | 'CurrentlyReading' | 'DidNotFinish';
 
+export type UpdateBookReadingStateRequest = {
+    rating?: number | null;
+    reviewComment?: string | null;
+    startDate?: string | null;
+    finishDate?: string | null;
+    state: ReadingState;
+};
+
 export type UpdateBookReviewRequest = {
     rating?: number | null;
     reviewComment?: string | null;
@@ -471,6 +479,45 @@ export type RemoveReadBookResponses = {
 };
 
 export type RemoveReadBookResponse = RemoveReadBookResponses[keyof RemoveReadBookResponses];
+
+export type UpdateBookReadingStateData = {
+    body: UpdateBookReadingStateRequest;
+    path: {
+        editionId: string;
+    };
+    query?: never;
+    url: '/api/reading-history/books/{editionId}';
+};
+
+export type UpdateBookReadingStateErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: unknown;
+};
+
+export type UpdateBookReadingStateError = UpdateBookReadingStateErrors[keyof UpdateBookReadingStateErrors];
+
+export type UpdateBookReadingStateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UpdateBookReadingStateResponse = UpdateBookReadingStateResponses[keyof UpdateBookReadingStateResponses];
 
 export type UpdateBookReviewData = {
     body: UpdateBookReviewRequest;

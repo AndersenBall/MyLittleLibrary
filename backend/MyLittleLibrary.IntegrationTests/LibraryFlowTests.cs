@@ -486,6 +486,66 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task ReadingStateUpdatePersistsTransitionsWithoutChangingLibraryMembership()
+    {
+        await using var api = new ApiScenario();
+        using var other = api.CreateClient("another-reader");
+        await AddAsync(api.Client, EditionId);
+        var path = $"{ReadingHistoryPath}/{EditionId}";
+        var startDate = new DateOnly(2026, 1, 10);
+        var finishDate = new DateOnly(2026, 1, 20);
+        using var marked = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead);
+        Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+        var catalogCalls = ImportAndSearchRequests(api).Count();
+
+        using var notOwned = await other.PutAsJsonAsync(path, new { state = ReadingState.Read }, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, notOwned.StatusCode);
+        Assert.Empty(await ReadBooksAsync(other));
+
+        using var started = await api.Client.PutAsJsonAsync(path, new { state = ReadingState.CurrentlyReading, startDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, started.StatusCode);
+        var details = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal(ReadingState.CurrentlyReading, details.ReadingState);
+        Assert.Equal(startDate, details.StartDate);
+        Assert.Null(details.FinishDate);
+
+        using var finished = await api.Client.PutAsJsonAsync(path,
+            new { state = ReadingState.Read, startDate, finishDate, rating = 4.5m, reviewComment = "  Finished it  " }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, finished.StatusCode);
+        var galleryBook = Assert.Single(await ReadBooksAsync(api.Client));
+        Assert.Equal((ReadingState.Read, (decimal?)4.5m), (galleryBook.State, galleryBook.Rating));
+        var saved = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal("Finished it", saved.ReviewComment);
+        Assert.Equal(finishDate, saved.FinishDate);
+
+        foreach (var invalid in new object[] { new { rating = 3 }, new { state = 1 }, new { state = "Finished" },
+            new { state = ReadingState.CurrentlyReading, rating = 3 }, new { state = ReadingState.ToBeRead, startDate },
+            new { state = ReadingState.DidNotFinish, startDate = finishDate, finishDate = startDate } })
+        {
+            using var rejected = await api.Client.PutAsJsonAsync(path, invalid, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        details = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal((saved.ReadingState, saved.Rating, saved.ReviewComment, saved.StartDate, saved.FinishDate),
+            (details.ReadingState, details.Rating, details.ReviewComment, details.StartDate, details.FinishDate));
+
+        using var setAside = await api.Client.PutAsJsonAsync(path, new { state = ReadingState.DidNotFinish, startDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, setAside.StatusCode);
+        Assert.Null((await DetailsAsync(api.Client, EditionId)).FinishDate);
+        using var reset = await api.Client.PutAsJsonAsync(path, new { state = ReadingState.ToBeRead }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        details = await DetailsAsync(api.Client, EditionId);
+        Assert.Equal(ReadingState.ToBeRead, details.ReadingState);
+        Assert.True(details.InLibrary);
+        Assert.Null(details.StartDate);
+        Assert.Null(details.FinishDate);
+        Assert.Null(details.Rating);
+        Assert.Null(details.ReviewComment);
+        Assert.Equal(ReadingState.ToBeRead, Assert.Single(await ReadBooksAsync(api.Client)).State);
+        Assert.Equal(catalogCalls, ImportAndSearchRequests(api).Count());
+    }
+
+    [Fact]
     public async Task MarkAsReadRejectsInvalidSelectionsAndLeavesNoWritesOnProviderFailure()
     {
         await using var api = new ApiScenario();
