@@ -120,6 +120,7 @@ export type LibraryEdition = {
 export type LibraryStats = {
     year: number;
     booksRead: number;
+    booksReadInPastYear: number;
     pagesRead: number;
     libraryBooks: number;
     booksWithoutFinishDate: number;

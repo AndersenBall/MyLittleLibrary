@@ -23,6 +23,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; flex: 1; }
 h1, h2, p { margin-top: 0; }
 h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georgia, serif; font-size: clamp(2.65rem, 6vw, 4rem); line-height: .98; letter-spacing: -.04em; }
 .lede { margin: 0; color: #74807a; font-size: 1rem; }
+.gallery-totals { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 14px 0 0; color: #315c4d; }
 .button { border: 0; border-radius: 8px; padding: 12px 19px; font-size: .86rem; font-weight: 700; transition: transform .15s, background .15s; white-space: nowrap; }
 .button:hover:not(:disabled) { transform: translateY(-1px); }
 .button-primary { color: white; background: #2f5b4b; box-shadow: 0 5px 13px rgba(45,88,72,.15); }

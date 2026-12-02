@@ -10,6 +10,10 @@ const number = new Intl.NumberFormat();
 const genreLimit = 8;
 type Stats = Awaited<ReturnType<LibraryApi['getStats']>>;
 
+function countBooksReadThisYear(stats: Stats) {
+  return stats.booksReadByMonth.reduce((total, count) => total + count, 0);
+}
+
 export default function StatsPage({ api, slideshow = false }: { api: LibraryApi; slideshow?: boolean }) {
   const [stats, setStats] = useState<Stats>();
   const [failed, setFailed] = useState(false);
@@ -80,8 +84,9 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
     };
   }, []);
 
+  const booksReadThisYear = countBooksReadThisYear(stats);
   const metric = {
-    finished: { label: 'Books finished', value: stats.booksRead, detail: `Reading in ${stats.year}`, mark: '✦' },
+    finished: { label: 'Books finished', value: booksReadThisYear, detail: `Reading in ${stats.year}`, mark: '✦' },
     pages: { label: 'Pages read', value: stats.pagesRead, detail: `Finished books with known page counts in ${stats.year}`, mark: '❧' },
     shelf: { label: 'Books on your shelf', value: stats.libraryBooks, detail: 'Your library', mark: '✧' },
   };
@@ -92,7 +97,7 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
     {slide === 'months' ? <>
       <p className="stat-slide-kicker">Reading in {stats.year}</p>
       <h1>Reading by month</h1>
-      {stats.booksRead > 0 ? <ol className="stat-months-chart" role="list" aria-label="Books finished each month">
+      {booksReadThisYear > 0 ? <ol className="stat-months-chart" role="list" aria-label="Books finished each month">
         {stats.booksReadByMonth.map((count, month) => <li key={month}>
           <span className="stat-month-label">{months[month]}</span>
           <span className="stat-month-track">
@@ -123,11 +128,12 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
 }
 
 function StatsSummary({ stats }: { stats: Stats }) {
+  const booksReadThisYear = countBooksReadThisYear(stats);
   const monthly = stats.booksReadByMonth.map((count, index) => ({ name: months[index], count }));
   const topGenres = stats.genres.slice(0, genreLimit);
   return <>
     <dl className="stats-totals">
-      <div><dt>Books finished in {stats.year}</dt><dd>{number.format(stats.booksRead)}</dd></div>
+      <div><dt>Books finished in {stats.year}</dt><dd>{number.format(booksReadThisYear)}</dd></div>
       <div><dt>Pages read in {stats.year}</dt><dd>{number.format(stats.pagesRead)}<small className="stats-note">From finished books with a known page count</small></dd></div>
       <div><dt>Books on your shelf</dt><dd>{number.format(stats.libraryBooks)}</dd></div>
     </dl>
@@ -135,7 +141,7 @@ function StatsSummary({ stats }: { stats: Stats }) {
       <section className="stats-panel" aria-labelledby="reading-stats-heading">
         <h2 id="reading-stats-heading">Reading by month</h2>
         <p className="stats-note">Books finished each month in {stats.year}, based on the finish dates you’ve entered.</p>
-        {stats.booksRead > 0 ? <>
+        {booksReadThisYear > 0 ? <>
           <div className="stats-chart">
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={monthly} title="Books finished by month" margin={{ top: 8, right: 4 }}>

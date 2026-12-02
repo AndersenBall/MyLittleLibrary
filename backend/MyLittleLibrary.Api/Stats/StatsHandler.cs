@@ -8,6 +8,7 @@ public static class StatsHandler
     {
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var pastYearStart = today.AddYears(-1);
         using var session = store.OpenAsyncSession();
         var history = await session.Query<ReadingHistoryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
@@ -45,14 +46,15 @@ public static class StatsHandler
                 genreCounts[genre] = genreCounts.GetValueOrDefault(genre) + 1;
         }
 
-        return TypedResults.Ok(new LibraryStats(today.Year, finished.Length, pagesRead, shelfIds.Length,
-            history.Count(entry => entry.EndDate is null), monthlyCounts, booksWithoutGenres,
+        return TypedResults.Ok(new LibraryStats(today.Year, history.Count,
+            history.Count(entry => entry.EndDate is { } end && end >= pastYearStart && end <= today),
+            pagesRead, shelfIds.Length, history.Count(entry => entry.EndDate is null), monthlyCounts, booksWithoutGenres,
             genreCounts.OrderByDescending(genre => genre.Value).ThenBy(genre => genre.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(genre => new GenreCount(genre.Key, genre.Value)).ToArray()));
     }
 }
 
-public sealed record LibraryStats(int Year, int BooksRead, long PagesRead, int LibraryBooks, int BooksWithoutFinishDate,
-    int[] BooksReadByMonth, int BooksWithoutGenres, GenreCount[] Genres);
+public sealed record LibraryStats(int Year, int BooksRead, int BooksReadInPastYear, long PagesRead, int LibraryBooks,
+    int BooksWithoutFinishDate, int[] BooksReadByMonth, int BooksWithoutGenres, GenreCount[] Genres);
 
 public sealed record GenreCount(string Name, int Count);
