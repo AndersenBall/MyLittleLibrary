@@ -20,6 +20,7 @@ public sealed class StatsTests
         var stats = await GetStatsAsync(api.Client);
         Assert.Equal(DateTime.UtcNow.Year, stats.Year);
         Assert.Equal(0, stats.BooksRead);
+        Assert.Equal(0, stats.BooksReadInPastYear);
         Assert.Equal(0, stats.PagesRead);
         Assert.Equal(0, stats.LibraryBooks);
         Assert.Equal(0, stats.BooksWithoutFinishDate);
@@ -36,6 +37,7 @@ public sealed class StatsTests
         using var other = api.CreateClient("OtherReader");
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var firstOfYear = new DateOnly(today.Year, 1, 1);
+        var pastYearStart = today.AddYears(-1);
         var fantasy = new LibraryBook { WorkId = "OL1W", Title = "Before the Gates", Authors = [], Subjects = [], Series = [], Genres = [" Fantasy ", "fantasy", "Adventure"] };
         var untagged = new LibraryBook { WorkId = "OL2W", Title = "An Untagged Book", Authors = [], Subjects = ["Not a genre"], Series = [] };
         var mystery = new LibraryBook { WorkId = "OL3W", Title = "An Unsolved Case", Authors = [], Subjects = [], Series = [], Genres = ["Mystery", "FANTASY"] };
@@ -44,7 +46,8 @@ public sealed class StatsTests
             foreach (var work in new[] { fantasy, untagged, mystery })
                 await session.StoreAsync(work, LibraryBook.DocumentId(work.WorkId), Ct);
             foreach (var (editionId, work, pages) in new (string, LibraryBook, int?)[]
-                     { ("OL1M", fantasy, 250), ("OL2M", untagged, null), ("OL3M", mystery, 900), ("OL4M", fantasy, 500), ("OL5M", mystery, 800), ("OL6M", mystery, 700) })
+                     { ("OL1M", fantasy, 250), ("OL2M", untagged, null), ("OL3M", mystery, 900), ("OL4M", fantasy, 500),
+                         ("OL5M", mystery, 800), ("OL6M", mystery, 700), ("OL7M", fantasy, null), ("OL8M", fantasy, null) })
             {
                 await session.StoreAsync(new LibraryEdition { EditionId = editionId, WorkId = work.WorkId, Title = work.Title,
                     PageCount = pages, Publishers = [], Isbn10 = [], Isbn13 = [] }, LibraryEdition.DocumentId(editionId), Ct);
@@ -62,13 +65,16 @@ public sealed class StatsTests
         await MarkReadAsync(api.Client, fantasy, "OL4M", null, today);
         await MarkReadAsync(api.Client, mystery, "OL5M", today.AddDays(1));
         await MarkReadAsync(other, mystery, "OL6M", today);
+        await MarkReadAsync(api.Client, fantasy, "OL7M", pastYearStart);
+        await MarkReadAsync(api.Client, fantasy, "OL8M", pastYearStart.AddDays(-1));
 
         // Add a read-only edition: it contributes pages but does not add a shelf genre occurrence.
         await MarkReadAsync(api.Client, mystery, "OL6M", today);
 
         var stats = await GetStatsAsync(api.Client);
         Assert.Equal(today.Year, stats.Year);
-        Assert.Equal(3, stats.BooksRead);
+        Assert.Equal(8, stats.BooksRead);
+        Assert.Equal(5, stats.BooksReadInPastYear);
         Assert.Equal(950, stats.PagesRead);
         Assert.Equal(3, stats.LibraryBooks);
         Assert.Equal(1, stats.BooksWithoutFinishDate);
@@ -83,6 +89,7 @@ public sealed class StatsTests
         var otherStats = await GetStatsAsync(other);
         Assert.Equal(1, otherStats.LibraryBooks);
         Assert.Equal(1, otherStats.BooksRead);
+        Assert.Equal(1, otherStats.BooksReadInPastYear);
         Assert.Equal(700, otherStats.PagesRead);
         Assert.Equal(0, otherStats.BooksWithoutFinishDate);
         Assert.Equal(0, otherStats.BooksWithoutGenres);

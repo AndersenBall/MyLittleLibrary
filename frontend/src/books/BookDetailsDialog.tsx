@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage, type BookDetails, type BookReview, type LibraryApi } from '../api/api';
+import { apiMessage, type BookDetails, type LibraryApi } from '../api/api';
 import { RatingDialog, Stars } from './BookRating';
 
 export type BookCollection = 'library' | 'read books';
@@ -16,7 +16,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
   collection: BookCollection;
   onClose: () => void;
   onRemove: () => void;
-  onReviewChange: (review: BookReview) => void;
+  onReviewChange: (rating: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -166,6 +166,6 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
     if (action.kind === 'edit') await api.updateBookReview(editionId, review);
     else await api.markBookAsRead(details.work.workId, editionId, review);
     setDetails({ ...details, ...review, isRead: true });
-    onReviewChange(review);
+    onReviewChange(review.rating);
   }} />}</>;
 }

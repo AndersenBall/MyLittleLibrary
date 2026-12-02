@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   apiMessage,
@@ -11,7 +11,6 @@ import {
 import { RatingDialog, Stars } from '../books/BookRating';
 import { BookDetailsDialog, type BookCollection } from '../books/BookDetailsDialog';
 import ImportExportPage from '../import-export/ImportExportPage';
-import { countFinishedInPastYear } from './readingTotals';
 import { paths, routeForPath, type Route } from './routes';
 
 const StatsPage = lazy(() => import('../stats/StatsPage'));
@@ -56,6 +55,8 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const [books, setBooks] = useState<(GalleryBook | ReadGalleryBook)[]>([]);
   const [selected, setSelected] = useState<GalleryBook | ReadGalleryBook | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [stats, setStats] = useState<Awaited<ReturnType<LibraryApi['getStats']>> | 'error'>();
+  const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
   const heading = useRef<HTMLHeadingElement>(null);
   const collection: BookCollection = readingHistory ? 'read books' : 'library';
 
@@ -65,6 +66,15 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     catch (error) { if ((error as Error).name !== 'AbortError') setState('error'); }
   }, [api, readingHistory]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.getStats(controller.signal).then(data => {
+      if (!controller.signal.aborted) setStats(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setStats('error');
+    });
+    return () => controller.abort();
+  }, [api, statsRevision]);
 
   return <section className="page library-page">
     <div className="page-heading">
@@ -72,10 +82,10 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         <p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p>
         <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1>
         <p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p>
-        {state === 'ready' && <p className="gallery-totals">{readingHistory ? <>
-          <span>Finished in the past year: <strong>{countFinishedInPastYear(books).toLocaleString()}</strong></span>
-          <span>Read all time: <strong>{books.length.toLocaleString()}</strong></span>
-        </> : <span>Books in your library: <strong>{books.length.toLocaleString()}</strong></span>}</p>}
+        {stats === 'error' ? <p className="gallery-totals">Book totals unavailable.</p> : stats && <p className="gallery-totals">{readingHistory ? <>
+          <span>Finished in the past year: <strong>{stats.booksReadInPastYear.toLocaleString()}</strong></span>
+          <span>Read all time: <strong>{stats.booksRead.toLocaleString()}</strong></span>
+        </> : <span>Books in your library: <strong>{stats.libraryBooks.toLocaleString()}</strong></span>}</p>}
       </div>
       <button className="button button-primary" type="button" onClick={() => navigate('add')}>＋ Add Books</button>
     </div>
@@ -92,10 +102,14 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
       onClose={() => setSelected(null)}
       onRemove={() => {
         setBooks(current => current.filter(book => book.editionId !== selected.editionId));
+        refreshStats();
         heading.current?.focus();
       }}
-      onReviewChange={({ rating, endDate }) => {
-        if (readingHistory) setBooks(current => current.map(book => book.editionId === selected.editionId ? { ...book, rating, endDate } : book));
+      onReviewChange={rating => {
+        if (readingHistory) {
+          setBooks(current => current.map(book => book.editionId === selected.editionId ? { ...book, rating } : book));
+          refreshStats();
+        }
       }} />}
   </section>;
 }

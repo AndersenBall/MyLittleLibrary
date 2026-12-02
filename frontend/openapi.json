@@ -982,6 +982,7 @@
         "required": [
           "booksRead",
           "booksReadByMonth",
+          "booksReadInPastYear",
           "booksWithoutFinishDate",
           "booksWithoutGenres",
           "genres",
@@ -996,6 +997,10 @@
             "format": "int32"
           },
           "booksRead": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "booksReadInPastYear": {
             "type": "integer",
             "format": "int32"
           },
