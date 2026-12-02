@@ -21,7 +21,7 @@ test('parses a StoryGraph CSV with a BOM, CRLF, commas, escaped quotes, and mult
   const rows = parseStoryGraph(`\ufeff${fixture.replaceAll('\n', '\r\n')}`);
   assert.equal(rows.length, 14);
   assert.deepEqual(rows[0], {
-    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', owned: 'yes', rating: 3.5,
+    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', owned: 'yes', rating: 3.5, startDate: null, finishDate: null, dateError: false,
   });
   assert.equal(rows[11].rating, 2);
   assert.equal(rows[9].rating, null);
@@ -64,7 +64,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
         status(503);
         throw { title: 'Open Library is temporarily unavailable.' };
       }
-      assert.deepEqual(review, { state: 'Read', rating: id === 'edition-9780140328721' ? 3.5 : null });
+      assert.deepEqual(review, { state: 'Read', rating: id === 'edition-9780140328721' ? 3.5 : null, startDate: null, finishDate: null });
     },
   };
 
@@ -156,9 +156,9 @@ test('bulk imports eligible rows once and searches only misses', async () => {
     bulkImportBooks: async (batch, signal) => {
       assert.equal(signal.aborted, false);
       assert.deepEqual(batch, [
-        { isbn: rows[0].isbn, isOwned: true, isRead: true, rating: 3.5 },
-        { isbn: rows[6].isbn, isOwned: true, isRead: true, rating: 5 },
-        { isbn: rows[7].isbn, isOwned: true, isRead: true, rating: 1 },
+        { isbn: rows[0].isbn, isOwned: true, isRead: true, rating: 3.5, startDate: null, finishDate: null },
+        { isbn: rows[6].isbn, isOwned: true, isRead: true, rating: 5, startDate: null, finishDate: null },
+        { isbn: rows[7].isbn, isOwned: true, isRead: true, rating: 1, startDate: null, finishDate: null },
       ]);
       calls.push('bulk');
       return { results: [{ status: 'markedRead' }, { status: 'existing' }, { status: 'needsLookup' }] };
@@ -269,4 +269,28 @@ test('parses the original export and filters it without real catalog requests or
   assert.ok(results.some(result => result.status === 'notOwned'));
   assert.equal(ratings.length, results.filter(result => result.status === 'markedRead' || result.status === 'readOnly').length);
   assert.ok(queries.size > 0);
+});
+
+
+test('imports single dates and ranges through bulk and catalog fallback; rejects invalid dates', async () => {
+  const csv = `Title,ISBN/UID,Format,Read Status,Owned?,Dates Read
+Single,9780140328721,paperback,read,Yes,2026/07/22
+Range,9780439064873,paperback,read,No,2026/07/21-2026/07/22
+Invalid,9780544003415,paperback,read,Yes,2026/02/30
+Reversed,9780307474278,paperback,read,Yes,2026/07/22-2026/07/21`;
+  const rows = parseStoryGraph(csv);
+  const results = await run(rows, {
+    bulkImportBooks: async batch => {
+      assert.deepEqual(batch.map(({startDate, finishDate}) => [startDate, finishDate]),
+        [[null, '2026-07-22'], ['2026-07-21', '2026-07-22']]);
+      return { results: [{ status: 'markedRead' }, { status: 'needsLookup' }] };
+    },
+    searchCatalog: async isbn => work([edition(isbn)]),
+    getCatalogEditions: never, addLibraryBook: never,
+    markBookAsRead: async (_work, _edition, review) => assert.deepEqual(review,
+      { state: 'Read', rating: null, startDate: '2026-07-21', finishDate: '2026-07-22' }),
+  });
+  assert.deepEqual(results.map(result => result.status), ['markedRead', 'readOnly', 'failed', 'failed']);
+  assert.match(results[2].message, /Dates Read/);
+  assert.match(results[3].message, /Dates Read/);
 });

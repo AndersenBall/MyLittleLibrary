@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Raven.Client.Documents.Operations;
 using Raven.Client.Exceptions;
 using Xunit;
@@ -12,6 +13,23 @@ public sealed class BulkImportTests
     private const string ReadPath = "/api/reading-history/books";
     private const string BulkPath = "/api/library/bulk-import";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task BulkImportDateSchemaExposesNullableDates()
+    {
+        await using var api = new ApiScenario();
+        using var response = await api.Client.GetAsync("/swagger/v1/swagger.json", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var actual = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var actualProperties = actual.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("BulkImportRow").GetProperty("properties");
+        foreach (var name in new[] { "startDate", "finishDate" })
+        {
+            var property = actualProperties.GetProperty(name);
+            Assert.Equal("string", property.GetProperty("type").GetString());
+            Assert.Equal("date", property.GetProperty("format").GetString());
+            Assert.True(property.GetProperty("nullable").GetBoolean());
+        }
+    }
 
     [Fact]
     public async Task BulkImportMatchesBothIsbnFormsSkipsMembershipsDeduplicatesAndPreservesRatings()
@@ -169,6 +187,73 @@ public sealed class BulkImportTests
             Assert.Equal(2m, existingRead!.Rating);
         }
         Assert.Equal(14, await DocumentCountAsync(api)); // 10 catalog documents + 4 owner entries.
+    }
+
+    [Fact]
+    public async Task BulkImportPersistsDatesForOwnedAndUnownedReadRows()
+    {
+        await using var api = new ApiScenario();
+        await SeedCatalogAsync(api);
+        var unownedStart = new DateOnly(2026, 1, 10);
+        var unownedFinish = new DateOnly(2026, 1, 20);
+        var ownedFinish = new DateOnly(2026, 2, 10);
+
+        using var response = await api.Client.PostAsJsonAsync(BulkPath, new
+        {
+            rows = new[]
+            {
+                new { isbn = "9781000000009", isOwned = false, isRead = true, rating = (decimal?)4.5, startDate = (DateOnly?)unownedStart, finishDate = unownedFinish },
+                new { isbn = "9784000000000", isOwned = true, isRead = true, rating = (decimal?)3, startDate = (DateOnly?)null, finishDate = ownedFinish }
+            }
+        }, Ct);
+        var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
+
+        Assert.Equal(new[] { "readOnly", "markedRead" }, body.Results.Select(result => result.Status));
+        var ownerKey = await OwnerKeyAsync(api);
+        using var session = api.Store.OpenAsyncSession();
+        var unownedRead = await session.LoadAsync<ReadingHistoryEntry>(
+            ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
+        Assert.NotNull(unownedRead);
+        Assert.Equal((unownedStart, unownedFinish), (unownedRead!.StartDate, unownedRead.FinishDate));
+        Assert.Null(await session.LoadAsync<LibraryEntry>(
+            LibraryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
+
+        var ownedRead = await session.LoadAsync<ReadingHistoryEntry>(
+            ReadingHistoryEntry.DocumentId(ownerKey, "OL200004M"), Ct);
+        Assert.NotNull(ownedRead);
+        Assert.Equal(((DateOnly?)null, (DateOnly?)ownedFinish), (ownedRead!.StartDate, ownedRead.FinishDate));
+        Assert.NotNull(await session.LoadAsync<LibraryEntry>(
+            LibraryEntry.DocumentId(ownerKey, "OL200004M"), Ct));
+    }
+
+    [Fact]
+    public async Task BulkImportRejectsReversedDatesPerRow()
+    {
+        await using var api = new ApiScenario();
+        await SeedCatalogAsync(api);
+        var startDate = new DateOnly(2026, 3, 20);
+        var finishDate = new DateOnly(2026, 3, 10);
+
+        using var response = await api.Client.PostAsJsonAsync(BulkPath, new
+        {
+            rows = new[]
+            {
+                new { isbn = "9781000000009", isOwned = true, isRead = true, rating = (decimal?)4, startDate = (DateOnly?)startDate, finishDate = (DateOnly?)finishDate },
+                new { isbn = "9784000000000", isOwned = true, isRead = false, rating = (decimal?)null, startDate = (DateOnly?)null, finishDate = (DateOnly?)null }
+            }
+        }, Ct);
+        var body = await ReadAsync<BulkImportResponse>(response, HttpStatusCode.OK);
+
+        Assert.Equal(new[] { "failed", "added" }, body.Results.Select(result => result.Status));
+        Assert.Contains("finish date", body.Results[0].Message, StringComparison.OrdinalIgnoreCase);
+        var ownerKey = await OwnerKeyAsync(api);
+        using var session = api.Store.OpenAsyncSession();
+        Assert.Null(await session.LoadAsync<LibraryEntry>(
+            LibraryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
+        Assert.Null(await session.LoadAsync<ReadingHistoryEntry>(
+            ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
+        Assert.NotNull(await session.LoadAsync<LibraryEntry>(
+            LibraryEntry.DocumentId(ownerKey, "OL200004M"), Ct));
     }
 
     [Fact]

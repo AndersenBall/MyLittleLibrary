@@ -38,6 +38,8 @@ export type BulkImportRow = {
     isOwned: boolean;
     isRead: boolean;
     rating?: number | null;
+    startDate?: string | null;
+    finishDate?: string | null;
 };
 
 export type CatalogEdition = {
