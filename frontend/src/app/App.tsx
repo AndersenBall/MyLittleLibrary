@@ -82,11 +82,11 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         <p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p>
         <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1>
         <p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p>
-        {stats === 'error' ? <p className="gallery-totals">Book totals unavailable.</p> : stats && <p className="gallery-totals">{readingHistory ? <>
-          <span>Finished in the past year: <strong>{stats.booksReadInPastYear.toLocaleString()}</strong></span>
-          <span>Read all time: <strong>{stats.booksRead.toLocaleString()}</strong></span>
-        </> : <span>Books in your library: <strong>{stats.libraryBooks.toLocaleString()}</strong></span>}</p>}
       </div>
+      {stats === 'error' ? <p className="gallery-totals">Book totals unavailable.</p> : stats && <p className="gallery-totals">{readingHistory ? <>
+        <span>Finished in the past year: <strong>{stats.booksReadInPastYear.toLocaleString()}</strong></span>
+        <span>Read all time: <strong>{stats.booksRead.toLocaleString()}</strong></span>
+      </> : <span>Books in your library: <strong>{stats.libraryBooks.toLocaleString()}</strong></span>}</p>}
       <button className="button button-primary" type="button" onClick={() => navigate('add')}>＋ Add Books</button>
     </div>
     {state === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
