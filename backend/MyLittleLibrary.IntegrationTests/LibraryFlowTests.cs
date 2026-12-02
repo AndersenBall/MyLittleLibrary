@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Raven.Client.Documents.Operations;
 using Xunit;
 
@@ -99,7 +100,9 @@ public sealed class LibraryFlowTests
         api.Catalog.EditionPages = [[EditionId, "OL100004M"], [PaperbackId, "OL100005M"], [IllustratedId]];
 
         using var firstResponse = await api.Client.GetAsync(EditionsPath, Ct);
-        var first = await ReadAsync<CatalogEditionPage>(firstResponse, HttpStatusCode.OK);
+        var firstJson = await ReadAsync<JsonElement>(firstResponse, HttpStatusCode.OK);
+        var first = Assert.IsType<CatalogEditionPage>(firstJson.Deserialize<CatalogEditionPage>(JsonSerializerOptions.Web));
+        Assert.Equal(JsonValueKind.Null, firstJson.GetProperty("editions")[0].GetProperty("readingState").ValueKind);
         Assert.Equal(EditionId, Assert.Single(first.Editions).EditionId);
         Assert.Equal(300, first.Editions[0].PageCount);
         Assert.False(first.Editions[0].AlreadyAdded);
@@ -533,7 +536,10 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.NoContent, blank.StatusCode);
         Assert.Null((await DetailsAsync(api.Client, PaperbackId)).ReviewComment);
 
-        var libraryOnly = await DetailsAsync(api.Client, EditionId);
+        using var libraryOnlyResponse = await api.Client.GetAsync(DetailsPath(EditionId), Ct);
+        var libraryOnlyJson = await ReadAsync<JsonElement>(libraryOnlyResponse, HttpStatusCode.OK);
+        var libraryOnly = Assert.IsType<BookDetails>(libraryOnlyJson.Deserialize<BookDetails>(JsonSerializerOptions.Web));
+        Assert.Equal(JsonValueKind.Null, libraryOnlyJson.GetProperty("readingState").ValueKind);
         Assert.Null(libraryOnly.ReviewComment);
         Assert.Equal((EditionId, true, (ReadingState?)null, (decimal?)null),
             (libraryOnly.Edition.EditionId, libraryOnly.InLibrary, libraryOnly.ReadingState, libraryOnly.Rating));

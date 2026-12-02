@@ -548,6 +548,7 @@
         "required": [
           "edition",
           "inLibrary",
+          "readingState",
           "work"
         ],
         "type": "object",
@@ -562,7 +563,18 @@
             "type": "boolean"
           },
           "readingState": {
-            "$ref": "#/components/schemas/ReadingState"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
           },
           "rating": {
             "type": "number",
@@ -665,6 +677,7 @@
           "isbn10",
           "isbn13",
           "publishers",
+          "readingState",
           "title"
         ],
         "type": "object",
@@ -713,7 +726,18 @@
             "type": "boolean"
           },
           "readingState": {
-            "$ref": "#/components/schemas/ReadingState"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
           },
           "description": {
             "type": "string",

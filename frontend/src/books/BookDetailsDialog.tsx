@@ -80,7 +80,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
         onRemove();
       } else {
         setDetails(target === 'library' ? { ...details, inLibrary: false }
-          : { ...details, readingState: undefined, rating: null, reviewComment: null, startDate: null, endDate: null });
+          : { ...details, readingState: null, rating: null, reviewComment: null, startDate: null, endDate: null });
         setAction({ kind: 'details' });
         closeButton.current?.focus();
       }

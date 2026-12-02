@@ -13,7 +13,7 @@ export type BookDetails = {
     edition: LibraryEdition;
     work: LibraryBook;
     inLibrary: boolean;
-    readingState?: ReadingState;
+    readingState: ReadingState | null;
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
@@ -51,7 +51,7 @@ export type CatalogEdition = {
     coverUrl?: string | null;
     editionUrl: string;
     alreadyAdded: boolean;
-    readingState?: ReadingState;
+    readingState: ReadingState | null;
     description?: string | null;
 };
 
