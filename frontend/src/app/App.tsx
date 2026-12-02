@@ -77,8 +77,8 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   }, [api, statsRevision]);
 
   return <section className="page library-page">
-    <div className="page-heading">
-      <div>
+    <div className="page-heading gallery-heading">
+      <div className="gallery-heading-content">
         <p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p>
         <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1>
         <p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p>
