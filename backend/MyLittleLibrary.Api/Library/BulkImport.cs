@@ -152,7 +152,8 @@ public static class BulkImportHandler
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
-                    Rating = row.Rating
+                    Rating = row.Rating,
+                    EndDate = DateOnly.FromDateTime(now.UtcDateTime)
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 pendingWrites.Add(index);
@@ -175,7 +176,8 @@ public static class BulkImportHandler
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
-                    Rating = row.Rating
+                    Rating = row.Rating,
+                    EndDate = DateOnly.FromDateTime(now.UtcDateTime)
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 results[index] = new() { Status = "markedRead" };

@@ -165,7 +165,10 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
     else setAction({ kind: 'details' });
   }} onSave={async ({ state, ...review }) => {
     if (action.kind === 'edit') await api.updateBookReview(editionId, review);
-    else await api.markBookAsRead(details.work.workId, editionId, { state, ...review });
+    else {
+      await api.markBookAsRead(details.work.workId, editionId, { state, ...review });
+      if (!review.endDate && allowsReview(state)) setAttempt(current => current + 1);
+    }
     setDetails({ ...details, ...review, readingState: state });
     onReviewChange(review.rating ?? null);
   }} />}</>;

@@ -35,7 +35,7 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
   const [rating, setRating] = useState(initialEntry?.rating ?? null);
   const [reviewComment, setReviewComment] = useState(initialEntry?.reviewComment ?? '');
   const [startDate, setStartDate] = useState(initialEntry?.startDate ?? '');
-  const [endDate, setEndDate] = useState(initialEntry?.endDate ?? '');
+  const [endDate, setEndDate] = useState(() => initialEntry?.endDate ?? new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const editing = initialEntry !== undefined;

@@ -31,7 +31,7 @@ public sealed class StatsTests
     }
 
     [Fact]
-    public async Task StatsCountOnlyReadEntriesAndKeepUndatedReadSeparateFromDatedDidNotFinish()
+    public async Task StatsCountDefaultedReadFinishDateButNotDidNotFinish()
     {
         await using var api = new ApiScenario();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -55,11 +55,12 @@ public sealed class StatsTests
 
         var stats = await GetStatsAsync(api.Client);
         Assert.Equal(1, stats.BooksRead);
-        Assert.Equal(0, stats.BooksReadInPastYear);
-        Assert.Equal(0, stats.PagesRead);
+        Assert.Equal(1, stats.BooksReadInPastYear);
+        Assert.Equal(300, stats.PagesRead);
         Assert.Equal(0, stats.LibraryBooks);
-        Assert.Equal(1, stats.BooksWithoutFinishDate);
-        Assert.Equal(new int[12], stats.BooksReadByMonth);
+        Assert.Equal(0, stats.BooksWithoutFinishDate);
+        Assert.Equal(1, stats.BooksReadByMonth[today.Month - 1]);
+        Assert.Equal(1, stats.BooksReadByMonth.Sum());
         Assert.Equal(0, stats.BooksWithoutGenres);
         Assert.Empty(stats.Genres);
         Assert.Empty(api.Catalog.Requests);
@@ -98,6 +99,9 @@ public sealed class StatsTests
         await MarkReadAsync(api.Client, untagged, "OL2M", today);
         await MarkReadAsync(api.Client, mystery, "OL3M", firstOfYear.AddDays(-1));
         await MarkReadAsync(api.Client, fantasy, "OL4M", null, today);
+        using var clearFinishDate = await api.Client.PutAsJsonAsync("/api/reading-history/books/OL4M/review",
+            new UpdateBookReviewRequest { Rating = 5, StartDate = today }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, clearFinishDate.StatusCode);
         await MarkReadAsync(api.Client, mystery, "OL5M", today.AddDays(1));
         await MarkReadAsync(other, mystery, "OL6M", today);
         await MarkReadAsync(api.Client, fantasy, "OL7M", pastYearStart);

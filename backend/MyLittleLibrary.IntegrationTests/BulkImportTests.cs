@@ -59,6 +59,7 @@ public sealed class BulkImportTests
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
             Assert.NotNull(newRead);
             Assert.Equal(ReadingState.Read, newRead!.State);
+            Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), newRead.EndDate);
             Assert.Equal(3.5m, newRead!.Rating);
 
             var preserved = await session.LoadAsync<ReadingHistoryEntry>(
@@ -152,6 +153,7 @@ public sealed class BulkImportTests
                 ReadingHistoryEntry.DocumentId(ownerKey, "OL200001M"), Ct);
             Assert.NotNull(readOnly);
             Assert.Equal(ReadingState.Read, readOnly!.State);
+            Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), readOnly.EndDate);
             Assert.Equal(4.5m, readOnly!.Rating);
             Assert.Null(await session.LoadAsync<LibraryEntry>(
                 LibraryEntry.DocumentId(ownerKey, "OL200001M"), Ct));
