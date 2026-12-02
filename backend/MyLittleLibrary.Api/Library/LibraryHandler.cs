@@ -21,7 +21,7 @@ public static class LibraryHandler
         var readEntry = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, editionId), cancellationToken);
         if (libraryEntry is null && readEntry is null) return TypedResults.NotFound();
 
-        return TypedResults.Ok(new BookDetails(edition, work, libraryEntry is not null, readEntry is not null,
+        return TypedResults.Ok(new BookDetails(edition, work, libraryEntry is not null, readEntry?.State,
             readEntry?.Rating, readEntry?.ReviewComment, readEntry?.StartDate, readEntry?.EndDate));
     }
 

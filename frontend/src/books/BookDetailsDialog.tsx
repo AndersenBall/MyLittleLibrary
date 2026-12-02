@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiMessage, type BookDetails, type LibraryApi } from '../api/api';
-import { RatingDialog, Stars } from './BookRating';
+import { ReadingHistoryDialog, Stars, allowsReview, readingStateLabels } from './BookRating';
 
-export type BookCollection = 'library' | 'read books';
+export type BookCollection = 'library' | 'reading history';
 
 type BookAction =
   | { kind: 'details' | 'edit' | 'mark-read' | 'add-library' }
@@ -16,7 +16,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
   collection: BookCollection;
   onClose: () => void;
   onRemove: () => void;
-  onReviewChange: (rating: number) => void;
+  onReviewChange: (rating: number | null) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -31,6 +31,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
   const actionsOpen = action.kind === 'menu' || adding;
   const pending = adding || removing;
   const ratingOpen = action.kind === 'edit' || action.kind === 'mark-read';
+  const readingState = details?.readingState;
 
   useEffect(() => {
     const element = dialog.current!;
@@ -79,7 +80,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
         onRemove();
       } else {
         setDetails(target === 'library' ? { ...details, inLibrary: false }
-          : { ...details, isRead: false, rating: null, reviewComment: null, startDate: null, endDate: null });
+          : { ...details, readingState: null, rating: null, reviewComment: null, startDate: null, endDate: null });
         setAction({ kind: 'details' });
         closeButton.current?.focus();
       }
@@ -105,9 +106,9 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
           <button ref={actionsButton} className="button button-secondary book-details-icon" type="button" aria-label="Book actions" aria-expanded={actionsOpen} aria-controls="book-details-actions" aria-disabled={pending} onClick={() => { if (!pending) setAction({ kind: actionsOpen ? 'details' : 'menu' }); }}>⋯</button>
           <div id="book-details-actions" className="book-details-menu" hidden={!actionsOpen}>
             {details.inLibrary && <button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'remove', target: 'library' })}>Remove from My Library</button>}
-            {details.isRead && <button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'remove', target: 'read books' })}>Remove from Read Books</button>}
+            {readingState && <button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'remove', target: 'reading history' })}>Remove from Reading History</button>}
             {!details.inLibrary && <button className="button button-secondary" type="button" aria-disabled={adding} onClick={() => void addToLibrary()}>{adding ? 'Adding…' : 'Add to Library'}</button>}
-            {!details.isRead && <button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'mark-read' })}>Mark as read</button>}
+            {!readingState && <button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'mark-read' })}>Mark as read</button>}
             {action.kind === 'menu' && action.error && <p className="form-message" role="alert">{action.error}</p>}
           </div>
         </>}
@@ -115,10 +116,10 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
       </div>
     </header>
     {action.kind === 'remove' && <section key={action.target} className="remove-confirmation" aria-labelledby="remove-book-title">
-      <h3 id="remove-book-title">Remove from {action.target === 'library' ? 'My Library' : 'Read Books'}?</h3>
-      <p>{action.target === 'read books'
-        ? 'This removes your rating, review comment, and reading dates. It won’t remove the book from your library.'
-        : 'This won’t remove the book from your read books or delete your review.'}</p>
+      <h3 id="remove-book-title">Remove from {action.target === 'library' ? 'My Library' : 'Reading History'}?</h3>
+      <p>{action.target === 'reading history'
+        ? 'This removes your reading state and any rating, review, or dates. It won’t remove the book from your library.'
+        : 'This won’t remove the book from your reading history or delete your review.'}</p>
       {action.error && <p className="form-message" role="alert">{action.error}</p>}
       <div className="rating-actions">
         <button autoFocus className="button button-secondary" type="button" disabled={removing} onClick={dismissAction}>Cancel</button>
@@ -131,11 +132,11 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
       <p className="book-details-author">{details.work.authors.join(', ') || 'Unknown author'}</p>
       <dl className="book-details-list">
         <dt>In your library</dt><dd>{details.inLibrary ? 'Yes' : 'No'}</dd>
-        <dt>Read</dt><dd>{details.isRead ? 'Yes' : 'No'}</dd>
-        <dt>Rating</dt><dd className="book-details-rating">
+        <dt>Reading state</dt><dd>{readingState ? readingStateLabels[readingState] : 'Not recorded'}</dd>
+        {allowsReview(readingState) && <><dt>Rating</dt><dd className="book-details-rating">
           {details.rating == null ? 'Not rated' : <Stars rating={details.rating} />}
-          {details.isRead && <><span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'edit' })}>Edit review</button></>}
-        </dd>
+          <span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'edit' })}>Edit review</button>
+        </dd></>}
         {details.startDate && <><dt>Start date</dt><dd><time dateTime={details.startDate}>{details.startDate}</time></dd></>}
         {details.endDate && <><dt>End date</dt><dd><time dateTime={details.endDate}>{details.endDate}</time></dd></>}
       </dl>
@@ -159,13 +160,16 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
       {details.reviewComment && <dl className="book-details-list"><dt>Your review</dt><dd className="review-text">{details.reviewComment}</dd></dl>}
     </>}
   </dialog>
-  {ratingOpen && details && <RatingDialog title={title} initialReview={action.kind === 'edit' ? details : undefined} onClose={() => {
+  {ratingOpen && details && <ReadingHistoryDialog title={title} initialEntry={action.kind === 'edit' && readingState ? { ...details, state: readingState } : undefined} onClose={() => {
     if (action.kind === 'mark-read') dismissAction();
     else setAction({ kind: 'details' });
-  }} onSave={async review => {
+  }} onSave={async ({ state, ...review }) => {
     if (action.kind === 'edit') await api.updateBookReview(editionId, review);
-    else await api.markBookAsRead(details.work.workId, editionId, review);
-    setDetails({ ...details, ...review, isRead: true });
-    onReviewChange(review.rating);
+    else {
+      await api.markBookAsRead(details.work.workId, editionId, { state, ...review });
+      if (!review.endDate && allowsReview(state)) setAttempt(current => current + 1);
+    }
+    setDetails({ ...details, ...review, readingState: state });
+    onReviewChange(review.rating ?? null);
   }} />}</>;
 }

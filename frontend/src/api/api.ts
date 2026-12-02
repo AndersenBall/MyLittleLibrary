@@ -1,8 +1,9 @@
 import { createClient } from './generated/client';
 import type { BulkImportRow, MarkBookAsReadRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './generated/sdk.gen';
-export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook } from './generated/types.gen';
+export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook, ReadingState } from './generated/types.gen';
 export type BookReview = UpdateBookReviewRequest;
+export type ReadingHistoryInput = Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>;
 export type StatusObserver = (status: number) => void;
 
 function observeStatus(onStatus?: StatusObserver): typeof fetch | undefined {
@@ -46,8 +47,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async bulkImportBooks(rows: BulkImportRow[], signal: AbortSignal, onStatus?: StatusObserver) {
       return (await bulkImportLibraryBooks({ client, body: { rows }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, editionId: string, review: Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>, signal?: AbortSignal, onStatus?: StatusObserver) {
-      await markRead({ client, body: { workId, editionId, ...review }, signal, fetch: observeStatus(onStatus), throwOnError: true });
+    async markBookAsRead(workId: string, editionId: string, entry: ReadingHistoryInput, signal?: AbortSignal, onStatus?: StatusObserver) {
+      await markRead({ client, body: { workId, editionId, ...entry }, signal, fetch: observeStatus(onStatus), throwOnError: true });
     },
     async removeLibraryBook(editionId: string) {
       await removeLibraryBook({ client, path: { editionId }, throwOnError: true });

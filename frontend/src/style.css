@@ -71,7 +71,7 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .rating-field:disabled label { cursor: not-allowed; }
 .rating-selection { margin: 0; }
 .review-field { display: grid; gap: 6px; margin-bottom: 16px; }
-.review-field :is(input, textarea) { font: inherit; color: inherit; padding: 8px; border: 1px solid #b8c3ba; border-radius: 6px; }
+.review-field :is(input, textarea, select) { font: inherit; color: inherit; padding: 8px; border: 1px solid #b8c3ba; border-radius: 6px; }
 .review-field textarea { resize: vertical; }
 .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rating-actions { display: flex; justify-content: flex-end; gap: 8px; }

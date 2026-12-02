@@ -100,7 +100,7 @@ public sealed class GenreTimeoutTests
 
     private static Task<HttpResponseMessage> PostAsync(ApiScenario api, bool markRead, CancellationToken cancellationToken) =>
         api.Client.PostAsJsonAsync(markRead ? "/api/reading-history/books" : "/api/library/books",
-            new { workId = WorkId, editionId = EditionId, rating = 5 }, cancellationToken);
+            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 5 }, cancellationToken);
 
     private static async Task<GalleryBook[]> ShelfAsync(ApiScenario api)
     {

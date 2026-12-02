@@ -1,8 +1,16 @@
+using System.Text.Json.Serialization;
+
+[JsonConverter(typeof(ReadingStateJsonConverter))]
+public enum ReadingState { Read, ToBeRead, CurrentlyReading, DidNotFinish }
+
+public sealed class ReadingStateJsonConverter() : JsonStringEnumConverter<ReadingState>(allowIntegerValues: false);
+
 public sealed class ReadingHistoryEntry
 {
     public required string OwnerKey { get; init; }
     public required string WorkId { get; init; }
     public required string EditionId { get; init; }
+    public ReadingState State { get; init; } = ReadingState.Read;
     public decimal? Rating { get; set; }
     public string? ReviewComment { get; set; }
     public DateOnly? StartDate { get; set; }
@@ -11,13 +19,14 @@ public sealed class ReadingHistoryEntry
     public static string DocumentId(string ownerKey, string editionId) => $"ReadingHistoryEntries/{ownerKey}/{editionId}";
 
     public ReadGalleryBook ToGallery(LibraryEdition edition, LibraryBook work) =>
-        new(EditionId, edition.Title, work.Authors, edition.CoverUrl, Rating);
+        new(EditionId, edition.Title, work.Authors, edition.CoverUrl, State, Rating);
 }
 
 public sealed class MarkBookAsReadRequest
 {
     public required string WorkId { get; init; }
     public required string EditionId { get; init; }
+    public required ReadingState State { get; init; }
     public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
     public DateOnly? StartDate { get; init; }
@@ -26,10 +35,10 @@ public sealed class MarkBookAsReadRequest
 
 public sealed class UpdateBookReviewRequest
 {
-    public required decimal Rating { get; init; }
+    public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? EndDate { get; init; }
 }
 
-public sealed record ReadGalleryBook(string EditionId, string Title, string[] Authors, string? CoverUrl, decimal? Rating);
+public sealed record ReadGalleryBook(string EditionId, string Title, string[] Authors, string? CoverUrl, ReadingState State, decimal? Rating);

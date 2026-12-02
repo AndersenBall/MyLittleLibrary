@@ -2,7 +2,7 @@ public sealed record BookDetails(
     LibraryEdition Edition,
     LibraryBook Work,
     bool InLibrary,
-    bool IsRead,
+    ReadingState? ReadingState,
     decimal? Rating,
     string? ReviewComment,
     DateOnly? StartDate,

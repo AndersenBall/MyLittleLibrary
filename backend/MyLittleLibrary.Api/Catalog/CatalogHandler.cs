@@ -40,7 +40,7 @@ public static class CatalogHandler
         return TypedResults.Ok(page with { Editions = MarkEditionStates(page.Editions, states) });
     }
 
-    private static async Task<Dictionary<string, (bool Added, bool Read)>> LoadEditionsAsync(IEnumerable<CatalogEdition> editions,
+    private static async Task<Dictionary<string, (bool Added, ReadingState? State)>> LoadEditionsAsync(IEnumerable<CatalogEdition> editions,
         ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         var ids = editions.Select(e => e.EditionId).Distinct().ToArray();
@@ -50,9 +50,9 @@ public static class CatalogHandler
         var saved = await session.LoadAsync<LibraryEntry>(ids.Select(id => LibraryEntry.DocumentId(ownerKey, id)), ct);
         var read = await session.LoadAsync<ReadingHistoryEntry>(ids.Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), ct);
         return ids.ToDictionary(id => id, id => (saved[LibraryEntry.DocumentId(ownerKey, id)] is not null,
-            read[ReadingHistoryEntry.DocumentId(ownerKey, id)] is not null));
+            read[ReadingHistoryEntry.DocumentId(ownerKey, id)]?.State));
     }
 
-    private static CatalogEdition[] MarkEditionStates(CatalogEdition[] editions, Dictionary<string, (bool Added, bool Read)> states) =>
-        editions.Select(e => e with { AlreadyAdded = states[e.EditionId].Added, AlreadyRead = states[e.EditionId].Read }).ToArray();
+    private static CatalogEdition[] MarkEditionStates(CatalogEdition[] editions, Dictionary<string, (bool Added, ReadingState? State)> states) =>
+        editions.Select(e => e with { AlreadyAdded = states[e.EditionId].Added, ReadingState = states[e.EditionId].State }).ToArray();
 }

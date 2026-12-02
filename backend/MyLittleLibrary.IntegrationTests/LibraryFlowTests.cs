@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Raven.Client.Documents.Operations;
 using Xunit;
 
@@ -99,7 +100,9 @@ public sealed class LibraryFlowTests
         api.Catalog.EditionPages = [[EditionId, "OL100004M"], [PaperbackId, "OL100005M"], [IllustratedId]];
 
         using var firstResponse = await api.Client.GetAsync(EditionsPath, Ct);
-        var first = await ReadAsync<CatalogEditionPage>(firstResponse, HttpStatusCode.OK);
+        var firstJson = await ReadAsync<JsonElement>(firstResponse, HttpStatusCode.OK);
+        var first = Assert.IsType<CatalogEditionPage>(firstJson.Deserialize<CatalogEditionPage>(JsonSerializerOptions.Web));
+        Assert.Equal(JsonValueKind.Null, firstJson.GetProperty("editions")[0].GetProperty("readingState").ValueKind);
         Assert.Equal(EditionId, Assert.Single(first.Editions).EditionId);
         Assert.Equal(300, first.Editions[0].PageCount);
         Assert.False(first.Editions[0].AlreadyAdded);
@@ -280,21 +283,22 @@ public sealed class LibraryFlowTests
             Assert.Equal([EditionId, IllustratedId, PaperbackId], editions.Select(e => e.EditionId).Order(StringComparer.Ordinal));
             Assert.All(editions, edition => Assert.Equal(WorkId, edition.WorkId));
             var entry = Assert.Single(await session.Advanced.LoadStartingWithAsync<ReadingHistoryEntry>("ReadingHistoryEntries/", token: Ct));
-            Assert.Equal((WorkId, EditionId, (decimal?)3.5m), (entry.WorkId, entry.EditionId, entry.Rating));
+            Assert.Equal((WorkId, EditionId, ReadingState.Read, (decimal?)3.5m),
+                (entry.WorkId, entry.EditionId, entry.State, entry.Rating));
         }
 
         var ownerResults = Assert.Single(await SearchAsync(api.Client, Title)).Editions;
         Assert.All(ownerResults, e =>
         {
-            Assert.Equal(e.EditionId == EditionId, e.AlreadyRead);
+            Assert.Equal(e.EditionId == EditionId ? ReadingState.Read : null, e.ReadingState);
             Assert.False(e.AlreadyAdded);
         });
         using var other = api.CreateClient("reader");
-        Assert.All(Assert.Single(await SearchAsync(other, Title)).Editions, e => Assert.False(e.AlreadyRead));
+        Assert.All(Assert.Single(await SearchAsync(other, Title)).Editions, e => Assert.Null(e.ReadingState));
         Assert.Empty(await ReadBooksAsync(other));
         var book = Assert.Single(await ReadBooksAsync(api.Client));
-        Assert.Equal((EditionId, Title, CatalogCoverUrl, (decimal?)3.5m),
-            (book.EditionId, book.Title, book.CoverUrl, book.Rating));
+        Assert.Equal((EditionId, Title, CatalogCoverUrl, ReadingState.Read, (decimal?)3.5m),
+            (book.EditionId, book.Title, book.CoverUrl, book.State, book.Rating));
         Assert.Equal("J. R. R. Tolkien", Assert.Single(book.Authors));
 
         var calls = ImportAndSearchRequests(api).Count();
@@ -308,21 +312,149 @@ public sealed class LibraryFlowTests
         Assert.Equal(calls, ImportAndSearchRequests(api).Count());
         Assert.Equal(8, await DocumentCountAsync(api));
         Assert.Collection(await ReadBooksAsync(api.Client),
-            first => Assert.Equal((EditionId, (decimal?)3.5m), (first.EditionId, first.Rating)),
-            second => Assert.Equal((IllustratedId, (decimal?)1), (second.EditionId, second.Rating)));
+            first => Assert.Equal((EditionId, ReadingState.Read, (decimal?)3.5m), (first.EditionId, first.State, first.Rating)),
+            second => Assert.Equal((IllustratedId, ReadingState.Read, (decimal?)1), (second.EditionId, second.State, second.Rating)));
 
         using var browsed = await api.Client.GetAsync(EditionsPath, Ct);
         Assert.Collection((await ReadAsync<CatalogEditionPage>(browsed, HttpStatusCode.OK)).Editions,
-            e => Assert.True(e.AlreadyRead && e.AlreadyAdded),
-            e => Assert.True(e.AlreadyRead && e.AlreadyAdded));
+            e =>
+            {
+                Assert.Equal(ReadingState.Read, e.ReadingState);
+                Assert.True(e.AlreadyAdded);
+            },
+            e =>
+            {
+                Assert.Equal(ReadingState.Read, e.ReadingState);
+                Assert.True(e.AlreadyAdded);
+            });
         using var otherBrowsed = await other.GetAsync(EditionsPath, Ct);
         var otherEditions = (await ReadAsync<CatalogEditionPage>(otherBrowsed, HttpStatusCode.OK)).Editions;
         Assert.Equal([EditionId, IllustratedId], otherEditions.Select(e => e.EditionId));
         Assert.All(otherEditions, e =>
         {
-            Assert.False(e.AlreadyRead);
+            Assert.Null(e.ReadingState);
             Assert.False(e.AlreadyAdded);
         });
+    }
+
+    [Fact]
+    public async Task ReadingHistorySupportsAllStatesAndReturnsStateAcrossResponses()
+    {
+        const string readId = "OL100006M";
+        const string didNotFinishId = "OL100007M";
+        await using var api = new ApiScenario();
+        api.Catalog.EditionPages = [[EditionId, IllustratedId, readId, didNotFinishId]];
+        var startDate = new DateOnly(2026, 1, 10);
+        var endDate = new DateOnly(2026, 1, 20);
+
+        using var toBeReadResponse = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead);
+        using var currentlyReadingResponse = await MarkStateAsync(api.Client, IllustratedId, ReadingState.CurrentlyReading, startDate: startDate);
+        using var readResponse = await MarkStateAsync(api.Client, readId, ReadingState.Read, 4.5m, "Finished it", startDate, endDate);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var didNotFinishResponse = await MarkStateAsync(api.Client, didNotFinishId, ReadingState.DidNotFinish, 2m, "Not for me", startDate);
+        Assert.All(new[] { toBeReadResponse, currentlyReadingResponse, readResponse, didNotFinishResponse },
+            response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+
+        using (var session = api.Store.OpenAsyncSession())
+        {
+            var entries = (await session.Advanced.LoadStartingWithAsync<ReadingHistoryEntry>("ReadingHistoryEntries/", token: Ct))
+                .OrderBy(entry => entry.EditionId, StringComparer.Ordinal).ToArray();
+            Assert.Equal([EditionId, IllustratedId, readId, didNotFinishId], entries.Select(entry => entry.EditionId));
+            Assert.Equal(
+                [ReadingState.ToBeRead, ReadingState.CurrentlyReading, ReadingState.Read, ReadingState.DidNotFinish],
+                entries.Select(entry => entry.State));
+            Assert.Null(entries[0].Rating);
+            Assert.Null(entries[0].ReviewComment);
+            Assert.Null(entries[0].StartDate);
+            Assert.Null(entries[0].EndDate);
+            Assert.Equal(((DateOnly?)startDate, (DateOnly?)null), (entries[1].StartDate, entries[1].EndDate));
+            Assert.Equal(((decimal?)4.5m, (string?)"Finished it", (DateOnly?)startDate, (DateOnly?)endDate),
+                (entries[2].Rating, entries[2].ReviewComment, entries[2].StartDate, entries[2].EndDate));
+            Assert.Equal(((decimal?)2m, (string?)"Not for me", (DateOnly?)startDate, (DateOnly?)today),
+                (entries[3].Rating, entries[3].ReviewComment, entries[3].StartDate, entries[3].EndDate));
+        }
+
+        using (var rawGallery = await api.Client.GetAsync(ReadingHistoryPath, Ct))
+        {
+            var json = await rawGallery.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("\"state\":\"ToBeRead\"", json, StringComparison.Ordinal);
+            Assert.Contains("\"state\":\"CurrentlyReading\"", json, StringComparison.Ordinal);
+            Assert.Contains("\"state\":\"Read\"", json, StringComparison.Ordinal);
+            Assert.Contains("\"state\":\"DidNotFinish\"", json, StringComparison.Ordinal);
+            Assert.DoesNotContain("isRead", json, StringComparison.OrdinalIgnoreCase);
+        }
+        var gallery = await ReadBooksAsync(api.Client);
+        Assert.Equal(
+            new Dictionary<string, ReadingState>
+            {
+                [EditionId] = ReadingState.ToBeRead,
+                [IllustratedId] = ReadingState.CurrentlyReading,
+                [readId] = ReadingState.Read,
+                [didNotFinishId] = ReadingState.DidNotFinish
+            },
+            gallery.OrderBy(book => book.EditionId, StringComparer.Ordinal).ToDictionary(book => book.EditionId, book => book.State));
+
+        Assert.Equal((ReadingState?)ReadingState.ToBeRead, (await DetailsAsync(api.Client, EditionId)).ReadingState);
+        Assert.Equal((ReadingState?)ReadingState.CurrentlyReading, (await DetailsAsync(api.Client, IllustratedId)).ReadingState);
+        Assert.Equal(ReadingState.Read, (await DetailsAsync(api.Client, readId)).ReadingState);
+        Assert.Equal(ReadingState.DidNotFinish, (await DetailsAsync(api.Client, didNotFinishId)).ReadingState);
+
+        using var rawCatalog = await api.Client.GetAsync(EditionsPath, Ct);
+        var catalogJson = await rawCatalog.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("\"readingState\":\"ToBeRead\"", catalogJson, StringComparison.Ordinal);
+        Assert.Contains("\"readingState\":\"CurrentlyReading\"", catalogJson, StringComparison.Ordinal);
+        Assert.Contains("\"readingState\":\"Read\"", catalogJson, StringComparison.Ordinal);
+        Assert.Contains("\"readingState\":\"DidNotFinish\"", catalogJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("alreadyRead", catalogJson, StringComparison.OrdinalIgnoreCase);
+        var catalog = await ReadAsync<CatalogEditionPage>(rawCatalog, HttpStatusCode.OK);
+        Assert.Equal(
+            new Dictionary<string, ReadingState?>
+            {
+                [EditionId] = ReadingState.ToBeRead,
+                [IllustratedId] = ReadingState.CurrentlyReading,
+                [readId] = ReadingState.Read,
+                [didNotFinishId] = ReadingState.DidNotFinish
+            },
+            catalog.Editions.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).ToDictionary(edition => edition.EditionId, edition => edition.ReadingState));
+    }
+
+    [Fact]
+    public async Task ReadingHistoryRejectsMissingInvalidAndStateIncompatibleMetadata()
+    {
+        await using var api = new ApiScenario();
+        var startDate = new DateOnly(2026, 1, 10);
+        var endDate = new DateOnly(2026, 1, 20);
+
+        using var missingState = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId = EditionId }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, missingState.StatusCode);
+        using var invalidState = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId = EditionId, state = "Finished" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidState.StatusCode);
+        using var integerState = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId = EditionId, state = 1 }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, integerState.StatusCode);
+        Assert.Empty(api.Catalog.Requests);
+
+        using var toBeReadRating = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead, 4m);
+        using var toBeReadReview = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead, reviewComment: "review");
+        using var toBeReadStart = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead, startDate: startDate);
+        using var currentlyRating = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, 4m);
+        using var currentlyReview = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, reviewComment: "review");
+        using var currentlyEnd = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, endDate: endDate);
+        Assert.All(new[] { toBeReadRating, toBeReadReview, toBeReadStart, currentlyRating, currentlyReview, currentlyEnd },
+            response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
+        Assert.Equal(0, await DocumentCountAsync(api));
+
+        using var toBeRead = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead);
+        using var currentlyReading = await MarkStateAsync(api.Client, IllustratedId, ReadingState.CurrentlyReading, startDate: startDate);
+        Assert.Equal(HttpStatusCode.NoContent, toBeRead.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, currentlyReading.StatusCode);
+
+        using var toBeReadReviewUpdate = await UpdateReviewAsync(api.Client, EditionId, null, "not allowed");
+        using var currentlyReviewUpdate = await UpdateReviewAsync(api.Client, IllustratedId, null, "not allowed");
+        Assert.Equal(HttpStatusCode.BadRequest, toBeReadReviewUpdate.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, currentlyReviewUpdate.StatusCode);
     }
 
     [Fact]
@@ -364,8 +496,8 @@ public sealed class LibraryFlowTests
         await AddAsync(api.Client, EditionId);
         var endDate = new DateOnly(2026, 1, 20);
         using var marked = includeRating
-            ? await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, rating = (decimal?)null, endDate }, Ct)
-            : await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, endDate }, Ct);
+            ? await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = (decimal?)null, endDate }, Ct)
+            : await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, endDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
 
         using (var session = api.Store.OpenAsyncSession())
@@ -381,7 +513,7 @@ public sealed class LibraryFlowTests
         Assert.Null(book.Rating);
         var details = await DetailsAsync(api.Client, EditionId);
         Assert.True(details.InLibrary);
-        Assert.True(details.IsRead);
+        Assert.Equal(ReadingState.Read, details.ReadingState);
         Assert.Null(details.Rating);
 
         using var rated = await api.Client.PutAsJsonAsync($"{ReadingHistoryPath}/{EditionId}/review", new { rating = 4.5m, endDate }, Ct);
@@ -405,10 +537,13 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.NoContent, blank.StatusCode);
         Assert.Null((await DetailsAsync(api.Client, PaperbackId)).ReviewComment);
 
-        var libraryOnly = await DetailsAsync(api.Client, EditionId);
+        using var libraryOnlyResponse = await api.Client.GetAsync(DetailsPath(EditionId), Ct);
+        var libraryOnlyJson = await ReadAsync<JsonElement>(libraryOnlyResponse, HttpStatusCode.OK);
+        var libraryOnly = Assert.IsType<BookDetails>(libraryOnlyJson.Deserialize<BookDetails>(JsonSerializerOptions.Web));
+        Assert.Equal(JsonValueKind.Null, libraryOnlyJson.GetProperty("readingState").ValueKind);
         Assert.Null(libraryOnly.ReviewComment);
-        Assert.Equal((EditionId, true, false, (decimal?)null),
-            (libraryOnly.Edition.EditionId, libraryOnly.InLibrary, libraryOnly.IsRead, libraryOnly.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)null, (decimal?)null),
+            (libraryOnly.Edition.EditionId, libraryOnly.InLibrary, libraryOnly.ReadingState, libraryOnly.Rating));
         Assert.Equal((WorkId, Title, Author, 1937),
             (libraryOnly.Work.WorkId, libraryOnly.Work.Title, Assert.Single(libraryOnly.Work.Authors), libraryOnly.Work.FirstPublicationYear));
         Assert.Equal(["Adventure", "Fantasy"], libraryOnly.Work.Subjects.Order(StringComparer.Ordinal));
@@ -427,15 +562,15 @@ public sealed class LibraryFlowTests
         using var marked = await MarkReadAsync(api.Client, IllustratedId, 3.5m, "  A great read.\nLoved the illustrations.  ");
         Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
         var readOnly = await DetailsAsync(api.Client, IllustratedId);
-        Assert.Equal((IllustratedId, false, true, (decimal?)3.5m),
-            (readOnly.Edition.EditionId, readOnly.InLibrary, readOnly.IsRead, readOnly.Rating));
+        Assert.Equal((IllustratedId, false, (ReadingState?)ReadingState.Read, (decimal?)3.5m),
+            (readOnly.Edition.EditionId, readOnly.InLibrary, readOnly.ReadingState, readOnly.Rating));
         Assert.Equal("An illustrated description.", readOnly.Edition.Description);
         Assert.Equal("A great read.\nLoved the illustrations.", readOnly.ReviewComment);
 
         await AddAsync(api.Client, IllustratedId);
         var libraryAndRead = await DetailsAsync(api.Client, IllustratedId);
-        Assert.Equal((IllustratedId, true, true, (decimal?)3.5m),
-            (libraryAndRead.Edition.EditionId, libraryAndRead.InLibrary, libraryAndRead.IsRead, libraryAndRead.Rating));
+        Assert.Equal((IllustratedId, true, (ReadingState?)ReadingState.Read, (decimal?)3.5m),
+            (libraryAndRead.Edition.EditionId, libraryAndRead.InLibrary, libraryAndRead.ReadingState, libraryAndRead.Rating));
     }
 
     [Fact]
@@ -451,13 +586,13 @@ public sealed class LibraryFlowTests
         using var otherMarked = await MarkReadAsync(other, EditionId, 4, "Only my review");
         Assert.Equal(HttpStatusCode.NoContent, otherMarked.StatusCode);
         var otherDetails = await DetailsAsync(other, EditionId);
-        Assert.Equal((EditionId, false, true, (decimal?)4),
-            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.IsRead, otherDetails.Rating));
+        Assert.Equal((EditionId, false, (ReadingState?)ReadingState.Read, (decimal?)4),
+            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.ReadingState, otherDetails.Rating));
         Assert.Equal("Only my review", otherDetails.ReviewComment);
         var ownerDetails = await DetailsAsync(api.Client, EditionId);
         Assert.Null(ownerDetails.ReviewComment);
-        Assert.Equal((EditionId, true, false, (decimal?)null),
-            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.IsRead, ownerDetails.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)null, (decimal?)null),
+            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.ReadingState, ownerDetails.Rating));
 
         using var missing = await api.Client.GetAsync(DetailsPath("OL999999M"), Ct);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -483,16 +618,16 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Empty(await ShelfAsync(api.Client));
         var ownerRead = Assert.Single(await ReadBooksAsync(api.Client));
-        Assert.Equal((EditionId, (decimal?)4), (ownerRead.EditionId, ownerRead.Rating));
+        Assert.Equal((EditionId, ReadingState.Read, (decimal?)4), (ownerRead.EditionId, ownerRead.State, ownerRead.Rating));
         var ownerDetails = await DetailsAsync(api.Client, EditionId);
-        Assert.Equal((EditionId, false, true, (decimal?)4),
-            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.IsRead, ownerDetails.Rating));
+        Assert.Equal((EditionId, false, (ReadingState?)ReadingState.Read, (decimal?)4),
+            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.ReadingState, ownerDetails.Rating));
         Assert.Equal("Owner review", ownerDetails.ReviewComment);
 
         Assert.Equal(EditionId, Assert.Single(await ShelfAsync(other)).EditionId);
         var otherDetails = await DetailsAsync(other, EditionId);
-        Assert.Equal((EditionId, true, true, (decimal?)2),
-            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.IsRead, otherDetails.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)ReadingState.Read, (decimal?)2),
+            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.ReadingState, otherDetails.Rating));
         Assert.Equal("Other review", otherDetails.ReviewComment);
         Assert.Equal(documents - 1, await DocumentCountAsync(api));
 
@@ -530,15 +665,15 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         Assert.Empty(await ReadBooksAsync(api.Client));
         var ownerDetails = await DetailsAsync(api.Client, EditionId);
-        Assert.Equal((EditionId, true, false, (decimal?)null),
-            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.IsRead, ownerDetails.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)null, (decimal?)null),
+            (ownerDetails.Edition.EditionId, ownerDetails.InLibrary, ownerDetails.ReadingState, ownerDetails.Rating));
         Assert.Null(ownerDetails.ReviewComment);
 
         var otherRead = Assert.Single(await ReadBooksAsync(other));
-        Assert.Equal((EditionId, (decimal?)2), (otherRead.EditionId, otherRead.Rating));
+        Assert.Equal((EditionId, ReadingState.Read, (decimal?)2), (otherRead.EditionId, otherRead.State, otherRead.Rating));
         var otherDetails = await DetailsAsync(other, EditionId);
-        Assert.Equal((EditionId, true, true, (decimal?)2),
-            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.IsRead, otherDetails.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)ReadingState.Read, (decimal?)2),
+            (otherDetails.Edition.EditionId, otherDetails.InLibrary, otherDetails.ReadingState, otherDetails.Rating));
         Assert.Equal("Other review", otherDetails.ReviewComment);
         Assert.Equal(EditionId, Assert.Single(await ShelfAsync(api.Client)).EditionId);
         Assert.Equal(documents - 1, await DocumentCountAsync(api));
@@ -555,12 +690,12 @@ public sealed class LibraryFlowTests
         using var remarked = await MarkReadAsync(api.Client, EditionId, 3.5m, "  Re-added review  ");
         Assert.Equal(HttpStatusCode.NoContent, remarked.StatusCode);
         var reMarkedDetails = await DetailsAsync(api.Client, EditionId);
-        Assert.Equal((EditionId, true, true, (decimal?)3.5m),
-            (reMarkedDetails.Edition.EditionId, reMarkedDetails.InLibrary, reMarkedDetails.IsRead, reMarkedDetails.Rating));
+        Assert.Equal((EditionId, true, (ReadingState?)ReadingState.Read, (decimal?)3.5m),
+            (reMarkedDetails.Edition.EditionId, reMarkedDetails.InLibrary, reMarkedDetails.ReadingState, reMarkedDetails.Rating));
         Assert.Equal("Re-added review", reMarkedDetails.ReviewComment);
         var reMarked = Assert.Single(await ReadBooksAsync(api.Client));
-        Assert.Equal((EditionId, (decimal?)3.5m),
-            (reMarked.EditionId, reMarked.Rating));
+        Assert.Equal((EditionId, ReadingState.Read, (decimal?)3.5m),
+            (reMarked.EditionId, reMarked.State, reMarked.Rating));
         Assert.Equal(catalogCalls, ImportAndSearchRequests(api).Count());
         Assert.Equal(documents, await DocumentCountAsync(api));
     }
@@ -587,8 +722,8 @@ public sealed class LibraryFlowTests
         Assert.Equal((decimal?)3.5m, updatedDetails.Rating);
         Assert.Equal("Updated review", updatedDetails.ReviewComment);
         var updatedRead = Assert.Single(await ReadBooksAsync(api.Client));
-        Assert.Equal((EditionId, (decimal?)3.5m),
-            (updatedRead.EditionId, updatedRead.Rating));
+        Assert.Equal((EditionId, ReadingState.Read, (decimal?)3.5m),
+            (updatedRead.EditionId, updatedRead.State, updatedRead.Rating));
 
         var twoThousand = new string('x', 2000);
         using var trimmedLimit = await UpdateReviewAsync(api.Client, EditionId, 4, $"  {twoThousand}  ");
@@ -603,8 +738,11 @@ public sealed class LibraryFlowTests
             using var invalidRating = await UpdateReviewAsync(api.Client, EditionId, rating);
             Assert.Equal(HttpStatusCode.BadRequest, invalidRating.StatusCode);
         }
-        using var omittedRating = await UpdateReviewWithoutRatingAsync(api.Client, EditionId, "ignored");
-        Assert.Equal(HttpStatusCode.BadRequest, omittedRating.StatusCode);
+        using var omittedRating = await UpdateReviewWithoutRatingAsync(api.Client, EditionId, "Review without stars");
+        Assert.Equal(HttpStatusCode.NoContent, omittedRating.StatusCode);
+        var unratedDetails = await DetailsAsync(api.Client, EditionId);
+        Assert.Null(unratedDetails.Rating);
+        Assert.Equal("Review without stars", unratedDetails.ReviewComment);
 
         using var blank = await UpdateReviewAsync(api.Client, EditionId, 4, "  ");
         Assert.Equal(HttpStatusCode.NoContent, blank.StatusCode);
@@ -641,24 +779,24 @@ public sealed class LibraryFlowTests
         var reviewPath = $"{ReadingHistoryPath}/{EditionId}/review";
 
         using var reversedMark = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
-            new { workId = WorkId, editionId = EditionId, rating = 4m, startDate = endDate, endDate = startDate }, Ct);
+            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 4m, startDate = endDate, endDate = startDate }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, reversedMark.StatusCode);
         Assert.Empty(api.Catalog.Requests);
         Assert.Empty(await ReadBooksAsync(api.Client));
 
         using var mark = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
-            new { workId = WorkId, editionId = EditionId, rating = 4m, startDate }, Ct);
+            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 4m, startDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
         var details = await DetailsAsync(api.Client, EditionId);
         Assert.Equal(startDate, details.StartDate);
-        Assert.Null(details.EndDate);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), details.EndDate);
 
         using var other = api.CreateClient("another-reader");
         using var otherMark = await MarkReadAsync(other, EditionId);
         Assert.Equal(HttpStatusCode.NoContent, otherMark.StatusCode);
         var otherDetails = await DetailsAsync(other, EditionId);
         Assert.Null(otherDetails.StartDate);
-        Assert.Null(otherDetails.EndDate);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), otherDetails.EndDate);
 
         using var update = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate, endDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
@@ -678,7 +816,7 @@ public sealed class LibraryFlowTests
         using var clear = await UpdateReviewAsync(api.Client, EditionId, 4m);
         Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
         details = await DetailsAsync(api.Client, EditionId);
-        Assert.True(details.IsRead);
+        Assert.Equal(ReadingState.Read, details.ReadingState);
         Assert.Null(details.StartDate);
         Assert.Null(details.EndDate);
     }
@@ -774,9 +912,14 @@ public sealed class LibraryFlowTests
         client.DeleteAsync($"{ReadingHistoryPath}/{editionId}", Ct);
 
     private static Task<HttpResponseMessage> MarkReadAsync(HttpClient client, string editionId, decimal rating = 5, string? reviewComment = null) =>
-        client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId, rating, reviewComment }, Ct);
+        client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId, state = ReadingState.Read, rating, reviewComment }, Ct);
 
-    private static Task<HttpResponseMessage> UpdateReviewAsync(HttpClient client, string editionId, decimal rating, string? reviewComment = null) =>
+    private static Task<HttpResponseMessage> MarkStateAsync(HttpClient client, string editionId, ReadingState state,
+        decimal? rating = null, string? reviewComment = null, DateOnly? startDate = null, DateOnly? endDate = null) =>
+        client.PostAsJsonAsync(ReadingHistoryPath,
+            new { workId = WorkId, editionId, state, rating, reviewComment, startDate, endDate }, Ct);
+
+    private static Task<HttpResponseMessage> UpdateReviewAsync(HttpClient client, string editionId, decimal? rating, string? reviewComment = null) =>
         client.PutAsJsonAsync($"{ReadingHistoryPath}/{editionId}/review", new { rating, reviewComment }, Ct);
 
     private static Task<HttpResponseMessage> UpdateReviewWithoutCommentAsync(HttpClient client, string editionId, decimal rating) =>

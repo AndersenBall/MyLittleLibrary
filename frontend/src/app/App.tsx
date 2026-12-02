@@ -7,8 +7,9 @@ import {
   type GalleryBook,
   type LibraryApi,
   type ReadGalleryBook,
+  type ReadingState,
 } from '../api/api';
-import { RatingDialog, Stars } from '../books/BookRating';
+import { ReadingHistoryDialog, Stars, readingStateLabels } from '../books/BookRating';
 import { BookDetailsDialog, type BookCollection } from '../books/BookDetailsDialog';
 import ImportExportPage from '../import-export/ImportExportPage';
 import { paths, routeForPath, type Route } from './routes';
@@ -39,7 +40,7 @@ function Shell({ route, navigate, signOut, children }: { route: Route; navigate:
         </a>
         <nav aria-label="Primary navigation">
           <a className={route === 'library' ? 'active' : ''} aria-current={route === 'library' ? 'page' : undefined} href={paths.library} onClick={(event) => { event.preventDefault(); navigate('library'); }}>My Library</a>
-          <a className={route === 'read' ? 'active' : ''} aria-current={route === 'read' ? 'page' : undefined} href={paths.read} onClick={(event) => { event.preventDefault(); navigate('read'); }}>Read Books</a>
+          <a className={route === 'read' ? 'active' : ''} aria-current={route === 'read' ? 'page' : undefined} href={paths.read} onClick={(event) => { event.preventDefault(); navigate('read'); }}>Reading History</a>
           <a className={route === 'stats' ? 'active' : ''} aria-current={route === 'stats' ? 'page' : undefined} href={paths.stats} onClick={(event) => { event.preventDefault(); navigate('stats'); }}>Stats</a>
           <a className={route === 'add' ? 'active' : ''} aria-current={route === 'add' ? 'page' : undefined} href={paths.add} onClick={(event) => { event.preventDefault(); navigate('add'); }}>Add Books</a>
           {signOut && <button className="button button-secondary" type="button" onClick={signOut}>Sign out</button>}
@@ -58,7 +59,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const [stats, setStats] = useState<Awaited<ReturnType<LibraryApi['getStats']>> | 'error'>();
   const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const collection: BookCollection = readingHistory ? 'read books' : 'library';
+  const collection: BookCollection = readingHistory ? 'reading history' : 'library';
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setState('loading');
@@ -79,9 +80,9 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   return <section className="page library-page">
     <div className="page-heading gallery-heading">
       <div className="gallery-heading-content">
-        <p className="eyebrow">{readingHistory ? 'Your reading history' : 'Your collection'}</p>
-        <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Read Books' : 'My Library'}</h1>
-        <p className="lede">{readingHistory ? 'The books you’ve finished and how you rated them.' : 'A home for the books you want to remember.'}</p>
+        <p className="eyebrow">{readingHistory ? 'Your reading log' : 'Your collection'}</p>
+        <h1 ref={heading} tabIndex={-1}>{readingHistory ? 'Reading History' : 'My Library'}</h1>
+        <p className="lede">{readingHistory ? 'Track what you want to read, what you’re reading, and what you’ve finished or set aside.' : 'A home for the books you want to remember.'}</p>
       </div>
       {stats === 'error' ? <p className="gallery-totals">Book totals unavailable.</p> : stats && <p className="gallery-totals">{readingHistory ? <>
         <span>Finished in the past year: <strong>{stats.booksReadInPastYear.toLocaleString()}</strong></span>
@@ -91,12 +92,12 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     </div>
     {state === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
     {state === 'error' && <div className="status-panel error" role="alert"><strong>We couldn’t load your {collection}.</strong><span>Check your connection and try again.</span><button className="button button-secondary" type="button" onClick={() => void load()}>Retry</button></div>}
-    {state === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{readingHistory ? 'No read books yet' : 'Your shelf is waiting'}</h2><p>{readingHistory ? 'Find a book you’ve finished in the catalog and mark it as read.' : 'Search the catalog to find your next favorite book, then add it here.'}</p><button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button></div>}
+    {state === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{readingHistory ? 'No reading history yet' : 'Your shelf is waiting'}</h2><p>{readingHistory ? 'Find a book in the catalog and choose a reading state.' : 'Search the catalog to find your next favorite book, then add it here.'}</p><button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button></div>}
     {state === 'ready' && books.length > 0 && <div className="book-grid">{books.map(book => <button className="book-card" key={book.editionId} type="button" onClick={() => setSelected(book)} aria-label={`View details for ${book.title}`}>
       <Cover src={book.coverUrl} title={book.title} authors={book.authors} />
       <div className="book-info"><h2>{book.title}</h2>{'addedAt' in book
         ? <p>{book.authors.join(', ') || 'Unknown author'}</p>
-        : book.rating == null ? <p>Not rated</p> : <Stars rating={book.rating} />}</div>
+        : <><p>{readingStateLabels[book.state]}</p>{book.rating != null && <Stars rating={book.rating} />}</>}</div>
     </button>)}</div>}
     {selected && <BookDetailsDialog editionId={selected.editionId} title={selected.title} api={api} collection={collection}
       onClose={() => setSelected(null)}
@@ -187,7 +188,7 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
   const [adding, setAdding] = useState<string | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [ratingTarget, setRatingTarget] = useState<{ workId: string; editionId: string; title: string } | null>(null);
-  const [read, setRead] = useState<Set<string>>(new Set());
+  const [readingStates, setReadingStates] = useState<Map<string, ReadingState>>(new Map());
 
   useEffect(() => () => searchRequest.current?.abort(), []);
 
@@ -224,7 +225,7 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
         renderEdition={(result, authors) => {
         const id = result.editionId;
         const isAdded = result.alreadyAdded || added.has(id);
-        const isRead = result.alreadyRead || read.has(id);
+        const readingState = readingStates.get(id) ?? result.readingState;
         const isbn = result.isbn13?.[0] ?? result.isbn10?.[0];
         return <article className="edition-row" key={id}>
           <Cover src={result.coverUrl} title={result.title} authors={authors} className="result-cover" lazy />
@@ -238,18 +239,18 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
               <button className={`button ${isAdded ? 'button-added' : 'button-primary'}`} type="button" disabled={isAdded || adding !== null} onClick={() => void add(work.workId, result)}>
                 {adding === id ? 'Adding…' : isAdded ? '✓ Added' : 'Add to Library'}
               </button>
-              <button className={`button ${isRead ? 'button-added' : 'button-secondary'}`} type="button" disabled={isRead} onClick={() => setRatingTarget({ workId: work.workId, editionId: id, title: result.title })}>
-                {isRead ? '✓ Read' : 'Mark As Read'}
+              <button className={`button ${readingState ? 'button-added' : 'button-secondary'}`} type="button" disabled={!!readingState} onClick={() => setRatingTarget({ workId: work.workId, editionId: id, title: result.title })}>
+                {readingState ? `✓ ${readingStateLabels[readingState]}` : 'Mark as read'}
               </button>
             </div>
           </div>
         </article>;
       }} />)}
     </div>}
-    {ratingTarget && <RatingDialog title={ratingTarget.title} onClose={() => setRatingTarget(null)} onSave={async review => {
+    {ratingTarget && <ReadingHistoryDialog title={ratingTarget.title} onClose={() => setRatingTarget(null)} onSave={async entry => {
       const { workId, editionId } = ratingTarget;
-      await api.markBookAsRead(workId, editionId, review);
-      setRead(current => new Set(current).add(editionId));
+      await api.markBookAsRead(workId, editionId, entry);
+      setReadingStates(current => new Map(current).set(editionId, entry.state));
     }} />}
     <div className="add-page-action"><button className="button button-secondary" type="button" onClick={() => navigate('importExport')}>Import / Export →</button></div>
   </section>;

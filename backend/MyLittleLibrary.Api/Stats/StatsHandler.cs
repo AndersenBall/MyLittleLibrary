@@ -12,7 +12,7 @@ public static class StatsHandler
         using var session = store.OpenAsyncSession();
         var history = await session.Query<ReadingHistoryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
-            .Where(entry => entry.OwnerKey == ownerKey)
+            .Where(entry => entry.OwnerKey == ownerKey && entry.State == ReadingState.Read)
             .Select(entry => new { entry.EditionId, entry.EndDate })
             .ToListAsync(ct);
         var finished = history.Where(entry => entry.EndDate is { } end && end.Year == today.Year && end <= today).ToArray();

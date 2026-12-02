@@ -31,6 +31,42 @@ public sealed class StatsTests
     }
 
     [Fact]
+    public async Task StatsCountDefaultedReadFinishDateButNotDidNotFinish()
+    {
+        await using var api = new ApiScenario();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var work = new LibraryBook { WorkId = "OL10W", Title = "States", Authors = [], Subjects = [], Series = [] };
+        using (var session = api.Store.OpenAsyncSession())
+        {
+            await session.StoreAsync(work, LibraryBook.DocumentId(work.WorkId), Ct);
+            foreach (var (editionId, pages) in new[] { ("OL10M", 300), ("OL11M", 400), ("OL12M", 500), ("OL13M", 600) })
+                await session.StoreAsync(new LibraryEdition
+                {
+                    EditionId = editionId, WorkId = work.WorkId, Title = work.Title, PageCount = pages,
+                    Publishers = [], Isbn10 = [], Isbn13 = []
+                }, LibraryEdition.DocumentId(editionId), Ct);
+            await session.SaveChangesAsync(Ct);
+        }
+
+        await MarkStateAsync(api.Client, work.WorkId, "OL10M", ReadingState.Read);
+        await MarkStateAsync(api.Client, work.WorkId, "OL11M", ReadingState.DidNotFinish, today);
+        await MarkStateAsync(api.Client, work.WorkId, "OL12M", ReadingState.CurrentlyReading);
+        await MarkStateAsync(api.Client, work.WorkId, "OL13M", ReadingState.ToBeRead);
+
+        var stats = await GetStatsAsync(api.Client);
+        Assert.Equal(1, stats.BooksRead);
+        Assert.Equal(1, stats.BooksReadInPastYear);
+        Assert.Equal(300, stats.PagesRead);
+        Assert.Equal(0, stats.LibraryBooks);
+        Assert.Equal(0, stats.BooksWithoutFinishDate);
+        Assert.Equal(1, stats.BooksReadByMonth[today.Month - 1]);
+        Assert.Equal(1, stats.BooksReadByMonth.Sum());
+        Assert.Equal(0, stats.BooksWithoutGenres);
+        Assert.Empty(stats.Genres);
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Fact]
     public async Task StatsUseTheOwnersFinishDatesEditionPageCountsAndShelfGenres()
     {
         await using var api = new ApiScenario();
@@ -63,6 +99,9 @@ public sealed class StatsTests
         await MarkReadAsync(api.Client, untagged, "OL2M", today);
         await MarkReadAsync(api.Client, mystery, "OL3M", firstOfYear.AddDays(-1));
         await MarkReadAsync(api.Client, fantasy, "OL4M", null, today);
+        using var clearFinishDate = await api.Client.PutAsJsonAsync("/api/reading-history/books/OL4M/review",
+            new UpdateBookReviewRequest { Rating = 5, StartDate = today }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, clearFinishDate.StatusCode);
         await MarkReadAsync(api.Client, mystery, "OL5M", today.AddDays(1));
         await MarkReadAsync(other, mystery, "OL6M", today);
         await MarkReadAsync(api.Client, fantasy, "OL7M", pastYearStart);
@@ -115,7 +154,14 @@ public sealed class StatsTests
     private static async Task MarkReadAsync(HttpClient client, LibraryBook work, string editionId, DateOnly? endDate, DateOnly? startDate = null)
     {
         using var response = await client.PostAsJsonAsync("/api/reading-history/books",
-            new MarkBookAsReadRequest { WorkId = work.WorkId, EditionId = editionId, Rating = 5, StartDate = startDate, EndDate = endDate }, Ct);
+            new MarkBookAsReadRequest { WorkId = work.WorkId, EditionId = editionId, State = ReadingState.Read, Rating = 5, StartDate = startDate, EndDate = endDate }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    private static async Task MarkStateAsync(HttpClient client, string workId, string editionId, ReadingState state, DateOnly? endDate = null)
+    {
+        using var response = await client.PostAsJsonAsync("/api/reading-history/books",
+            new MarkBookAsReadRequest { WorkId = workId, EditionId = editionId, State = state, EndDate = endDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 }

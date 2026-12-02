@@ -30,7 +30,12 @@ public static class ReadingHistoryHandler
         MarkBookAsReadRequest input, ClaimsPrincipal user, IDocumentStore store, OpenLibraryClient catalog, ILogger<LibraryBook> logger, CancellationToken ct)
     {
         var reviewComment = input.ReviewComment?.Trim();
-        if (ValidateReview(input.Rating, reviewComment, input.StartDate, input.EndDate) is { } error) return error;
+        if (!AllowsReview(input.State) && (input.Rating is not null || !string.IsNullOrEmpty(reviewComment) || input.EndDate is not null))
+            return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can have a rating, review, or end date.", statusCode: 400);
+        if (input.State == ReadingState.ToBeRead && input.StartDate is not null)
+            return TypedResults.Problem(detail: "To Be Read entries cannot have a start date.", statusCode: 400);
+        var endDate = input.EndDate ?? (AllowsReview(input.State) ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly?)null);
+        if (ValidateReview(input.Rating, reviewComment, input.StartDate, endDate) is { } error) return error;
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
@@ -39,9 +44,9 @@ public static class ReadingHistoryHandler
                 editionId => ReadingHistoryEntry.DocumentId(ownerKey, editionId),
                 book => new ReadingHistoryEntry
                 {
-                    OwnerKey = ownerKey, WorkId = book.WorkId, EditionId = book.EditionId, Rating = input.Rating,
+                    OwnerKey = ownerKey, WorkId = book.WorkId, EditionId = book.EditionId, State = input.State, Rating = input.Rating,
                     ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment,
-                    StartDate = input.StartDate, EndDate = input.EndDate
+                    StartDate = input.StartDate, EndDate = endDate
                 }, ct);
             return TypedResults.NoContent();
         }
@@ -71,6 +76,8 @@ public static class ReadingHistoryHandler
         var entry = await session.LoadAsync<ReadingHistoryEntry>(
             ReadingHistoryEntry.DocumentId(LibraryAuthentication.OwnerKey(user), editionId), ct);
         if (entry is null) return TypedResults.NotFound();
+        if (!AllowsReview(entry.State))
+            return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can be reviewed.", statusCode: 400);
 
         entry.Rating = input.Rating;
         entry.ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment;
@@ -83,6 +90,8 @@ public static class ReadingHistoryHandler
         }
         return TypedResults.NoContent();
     }
+
+    private static bool AllowsReview(ReadingState state) => state is ReadingState.Read or ReadingState.DidNotFinish;
 
     private static ProblemHttpResult? ValidateReview(decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? endDate)
     {

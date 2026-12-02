@@ -154,7 +154,7 @@ function StatsSummary({ stats }: { stats: Stats }) {
             </ResponsiveContainer>
           </div>
           <ChartCounts title="View monthly counts" entries={monthly} />
-        </> : <p className="stats-empty">No books with a finish date this year yet. You can add one from Read Books.</p>}
+        </> : <p className="stats-empty">No books with a finish date this year yet. You can add one from Reading History.</p>}
         {stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">Read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
       </section>
       <section className="stats-panel" aria-labelledby="genre-stats-heading">
