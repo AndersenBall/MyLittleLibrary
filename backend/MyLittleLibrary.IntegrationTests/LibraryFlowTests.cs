@@ -345,11 +345,11 @@ public sealed class LibraryFlowTests
         await using var api = new ApiScenario();
         api.Catalog.EditionPages = [[EditionId, IllustratedId, readId, didNotFinishId]];
         var startDate = new DateOnly(2026, 1, 10);
-        var endDate = new DateOnly(2026, 1, 20);
+        var finishDate = new DateOnly(2026, 1, 20);
 
         using var toBeReadResponse = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead);
         using var currentlyReadingResponse = await MarkStateAsync(api.Client, IllustratedId, ReadingState.CurrentlyReading, startDate: startDate);
-        using var readResponse = await MarkStateAsync(api.Client, readId, ReadingState.Read, 4.5m, "Finished it", startDate, endDate);
+        using var readResponse = await MarkStateAsync(api.Client, readId, ReadingState.Read, 4.5m, "Finished it", startDate, finishDate);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         using var didNotFinishResponse = await MarkStateAsync(api.Client, didNotFinishId, ReadingState.DidNotFinish, 2m, "Not for me", startDate);
         Assert.All(new[] { toBeReadResponse, currentlyReadingResponse, readResponse, didNotFinishResponse },
@@ -366,12 +366,12 @@ public sealed class LibraryFlowTests
             Assert.Null(entries[0].Rating);
             Assert.Null(entries[0].ReviewComment);
             Assert.Null(entries[0].StartDate);
-            Assert.Null(entries[0].EndDate);
-            Assert.Equal(((DateOnly?)startDate, (DateOnly?)null), (entries[1].StartDate, entries[1].EndDate));
-            Assert.Equal(((decimal?)4.5m, (string?)"Finished it", (DateOnly?)startDate, (DateOnly?)endDate),
-                (entries[2].Rating, entries[2].ReviewComment, entries[2].StartDate, entries[2].EndDate));
+            Assert.Null(entries[0].FinishDate);
+            Assert.Equal(((DateOnly?)startDate, (DateOnly?)null), (entries[1].StartDate, entries[1].FinishDate));
+            Assert.Equal(((decimal?)4.5m, (string?)"Finished it", (DateOnly?)startDate, (DateOnly?)finishDate),
+                (entries[2].Rating, entries[2].ReviewComment, entries[2].StartDate, entries[2].FinishDate));
             Assert.Equal(((decimal?)2m, (string?)"Not for me", (DateOnly?)startDate, (DateOnly?)today),
-                (entries[3].Rating, entries[3].ReviewComment, entries[3].StartDate, entries[3].EndDate));
+                (entries[3].Rating, entries[3].ReviewComment, entries[3].StartDate, entries[3].FinishDate));
         }
 
         using (var rawGallery = await api.Client.GetAsync(ReadingHistoryPath, Ct))
@@ -423,7 +423,7 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario();
         var startDate = new DateOnly(2026, 1, 10);
-        var endDate = new DateOnly(2026, 1, 20);
+        var finishDate = new DateOnly(2026, 1, 20);
 
         using var missingState = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
             new { workId = WorkId, editionId = EditionId }, Ct);
@@ -441,7 +441,7 @@ public sealed class LibraryFlowTests
         using var toBeReadStart = await MarkStateAsync(api.Client, EditionId, ReadingState.ToBeRead, startDate: startDate);
         using var currentlyRating = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, 4m);
         using var currentlyReview = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, reviewComment: "review");
-        using var currentlyEnd = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, endDate: endDate);
+        using var currentlyEnd = await MarkStateAsync(api.Client, EditionId, ReadingState.CurrentlyReading, finishDate: finishDate);
         Assert.All(new[] { toBeReadRating, toBeReadReview, toBeReadStart, currentlyRating, currentlyReview, currentlyEnd },
             response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
         Assert.Equal(0, await DocumentCountAsync(api));
@@ -494,10 +494,10 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario(useLocalIdentity: true);
         await AddAsync(api.Client, EditionId);
-        var endDate = new DateOnly(2026, 1, 20);
+        var finishDate = new DateOnly(2026, 1, 20);
         using var marked = includeRating
-            ? await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = (decimal?)null, endDate }, Ct)
-            : await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, endDate }, Ct);
+            ? await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = (decimal?)null, finishDate }, Ct)
+            : await api.Client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
 
         using (var session = api.Store.OpenAsyncSession())
@@ -506,7 +506,7 @@ public sealed class LibraryFlowTests
             var entry = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(shelf.OwnerKey, EditionId), Ct);
             Assert.NotNull(entry);
             Assert.Null(entry.Rating);
-            Assert.Equal(endDate, entry.EndDate);
+            Assert.Equal(finishDate, entry.FinishDate);
         }
         var book = Assert.Single(await ReadBooksAsync(api.Client));
         Assert.Equal(EditionId, book.EditionId);
@@ -516,7 +516,7 @@ public sealed class LibraryFlowTests
         Assert.Equal(ReadingState.Read, details.ReadingState);
         Assert.Null(details.Rating);
 
-        using var rated = await api.Client.PutAsJsonAsync($"{ReadingHistoryPath}/{EditionId}/review", new { rating = 4.5m, endDate }, Ct);
+        using var rated = await api.Client.PutAsJsonAsync($"{ReadingHistoryPath}/{EditionId}/review", new { rating = 4.5m, finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, rated.StatusCode);
         Assert.Equal(4.5m, Assert.Single(await ReadBooksAsync(api.Client)).Rating);
     }
@@ -775,11 +775,11 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario(Title);
         var startDate = new DateOnly(2026, 1, 10);
-        var endDate = new DateOnly(2026, 1, 20);
+        var finishDate = new DateOnly(2026, 1, 20);
         var reviewPath = $"{ReadingHistoryPath}/{EditionId}/review";
 
         using var reversedMark = await api.Client.PostAsJsonAsync(ReadingHistoryPath,
-            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 4m, startDate = endDate, endDate = startDate }, Ct);
+            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 4m, startDate = finishDate, finishDate = startDate }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, reversedMark.StatusCode);
         Assert.Empty(api.Catalog.Requests);
         Assert.Empty(await ReadBooksAsync(api.Client));
@@ -789,36 +789,36 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.NoContent, mark.StatusCode);
         var details = await DetailsAsync(api.Client, EditionId);
         Assert.Equal(startDate, details.StartDate);
-        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), details.EndDate);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), details.FinishDate);
 
         using var other = api.CreateClient("another-reader");
         using var otherMark = await MarkReadAsync(other, EditionId);
         Assert.Equal(HttpStatusCode.NoContent, otherMark.StatusCode);
         var otherDetails = await DetailsAsync(other, EditionId);
         Assert.Null(otherDetails.StartDate);
-        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), otherDetails.EndDate);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), otherDetails.FinishDate);
 
-        using var update = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate, endDate }, Ct);
+        using var update = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate, finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
         using var reversedUpdate = await api.Client.PutAsJsonAsync(reviewPath,
-            new { rating = 4m, startDate = endDate, endDate = startDate }, Ct);
+            new { rating = 4m, startDate = finishDate, finishDate = startDate }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, reversedUpdate.StatusCode);
         details = await DetailsAsync(api.Client, EditionId);
         Assert.Equal(startDate, details.StartDate);
-        Assert.Equal(endDate, details.EndDate);
+        Assert.Equal(finishDate, details.FinishDate);
 
-        using var endOnly = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate = (DateOnly?)null, endDate }, Ct);
+        using var endOnly = await api.Client.PutAsJsonAsync(reviewPath, new { rating = 4m, startDate = (DateOnly?)null, finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, endOnly.StatusCode);
         details = await DetailsAsync(api.Client, EditionId);
         Assert.Null(details.StartDate);
-        Assert.Equal(endDate, details.EndDate);
+        Assert.Equal(finishDate, details.FinishDate);
 
         using var clear = await UpdateReviewAsync(api.Client, EditionId, 4m);
         Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
         details = await DetailsAsync(api.Client, EditionId);
         Assert.Equal(ReadingState.Read, details.ReadingState);
         Assert.Null(details.StartDate);
-        Assert.Null(details.EndDate);
+        Assert.Null(details.FinishDate);
     }
 
     [Fact]
@@ -915,9 +915,9 @@ public sealed class LibraryFlowTests
         client.PostAsJsonAsync(ReadingHistoryPath, new { workId = WorkId, editionId, state = ReadingState.Read, rating, reviewComment }, Ct);
 
     private static Task<HttpResponseMessage> MarkStateAsync(HttpClient client, string editionId, ReadingState state,
-        decimal? rating = null, string? reviewComment = null, DateOnly? startDate = null, DateOnly? endDate = null) =>
+        decimal? rating = null, string? reviewComment = null, DateOnly? startDate = null, DateOnly? finishDate = null) =>
         client.PostAsJsonAsync(ReadingHistoryPath,
-            new { workId = WorkId, editionId, state, rating, reviewComment, startDate, endDate }, Ct);
+            new { workId = WorkId, editionId, state, rating, reviewComment, startDate, finishDate }, Ct);
 
     private static Task<HttpResponseMessage> UpdateReviewAsync(HttpClient client, string editionId, decimal? rating, string? reviewComment = null) =>
         client.PutAsJsonAsync($"{ReadingHistoryPath}/{editionId}/review", new { rating, reviewComment }, Ct);

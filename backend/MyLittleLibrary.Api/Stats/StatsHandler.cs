@@ -13,12 +13,12 @@ public static class StatsHandler
         var history = await session.Query<ReadingHistoryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(entry => entry.OwnerKey == ownerKey && entry.State == ReadingState.Read)
-            .Select(entry => new { entry.EditionId, entry.EndDate })
+            .Select(entry => new { entry.EditionId, entry.FinishDate })
             .ToListAsync(ct);
-        var finished = history.Where(entry => entry.EndDate is { } end && end.Year == today.Year && end <= today).ToArray();
+        var finished = history.Where(entry => entry.FinishDate is { } end && end.Year == today.Year && end <= today).ToArray();
         var monthlyCounts = new int[12];
         foreach (var entry in finished)
-            monthlyCounts[entry.EndDate!.Value.Month - 1]++;
+            monthlyCounts[entry.FinishDate!.Value.Month - 1]++;
 
         var shelf = await session.Query<LibraryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
@@ -47,8 +47,8 @@ public static class StatsHandler
         }
 
         return TypedResults.Ok(new LibraryStats(today.Year, history.Count,
-            history.Count(entry => entry.EndDate is { } end && end >= pastYearStart && end <= today),
-            pagesRead, shelfIds.Length, history.Count(entry => entry.EndDate is null), monthlyCounts, booksWithoutGenres,
+            history.Count(entry => entry.FinishDate is { } end && end >= pastYearStart && end <= today),
+            pagesRead, shelfIds.Length, history.Count(entry => entry.FinishDate is null), monthlyCounts, booksWithoutGenres,
             genreCounts.OrderByDescending(genre => genre.Value).ThenBy(genre => genre.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(genre => new GenreCount(genre.Key, genre.Value)).ToArray()));
     }

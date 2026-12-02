@@ -590,7 +590,7 @@
             "format": "date",
             "nullable": true
           },
-          "endDate": {
+          "finishDate": {
             "type": "string",
             "format": "date",
             "nullable": true
@@ -1089,7 +1089,7 @@
             "format": "date",
             "nullable": true
           },
-          "endDate": {
+          "finishDate": {
             "type": "string",
             "format": "date",
             "nullable": true
@@ -1186,7 +1186,7 @@
             "format": "date",
             "nullable": true
           },
-          "endDate": {
+          "finishDate": {
             "type": "string",
             "format": "date",
             "nullable": true
