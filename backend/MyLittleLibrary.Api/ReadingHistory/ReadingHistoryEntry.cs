@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 [JsonConverter(typeof(ReadingStateJsonConverter))]
@@ -42,5 +41,5 @@ public sealed class UpdateBookReviewRequest
     public DateOnly? FinishDate { get; init; }
 }
 
-public sealed record ReadGalleryBook(string EditionId, string Title, [property: Required] EditionFormat Format,
+public sealed record ReadGalleryBook(string EditionId, string Title, EditionFormat Format,
     string[] Authors, string? CoverUrl, ReadingState State, decimal? Rating);

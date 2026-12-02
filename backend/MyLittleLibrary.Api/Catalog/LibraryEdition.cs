@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
@@ -32,5 +31,5 @@ public sealed class LibraryEdition
     };
 }
 
-public sealed record GalleryBook(string EditionId, string Title, [property: Required] EditionFormat Format,
+public sealed record GalleryBook(string EditionId, string Title, EditionFormat Format,
     string[] Authors, string? CoverUrl, DateTimeOffset AddedAt);
