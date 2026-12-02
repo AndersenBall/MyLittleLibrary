@@ -1,7 +1,13 @@
 name: Build production image
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -41,3 +47,14 @@ jobs:
             --password-stdin \
             https://us-east5-docker.pkg.dev
           docker push "$IMAGE"
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run services update mylittlelibrary \
+            --project=mylittlelibrary-516320 \
+            --region=us-east5 \
+            --image="$IMAGE" \
+            --quiet
