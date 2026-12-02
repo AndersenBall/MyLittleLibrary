@@ -80,7 +80,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
         onRemove();
       } else {
         setDetails(target === 'library' ? { ...details, inLibrary: false }
-          : { ...details, readingState: null, rating: null, reviewComment: null, startDate: null, endDate: null });
+          : { ...details, readingState: null, rating: null, reviewComment: null, startDate: null, finishDate: null });
         setAction({ kind: 'details' });
         closeButton.current?.focus();
       }
@@ -138,7 +138,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
           <span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'edit' })}>Edit review</button>
         </dd></>}
         {details.startDate && <><dt>Start date</dt><dd><time dateTime={details.startDate}>{details.startDate}</time></dd></>}
-        {details.endDate && <><dt>End date</dt><dd><time dateTime={details.endDate}>{details.endDate}</time></dd></>}
+        {details.finishDate && <><dt>Finish date</dt><dd><time dateTime={details.finishDate}>{details.finishDate}</time></dd></>}
       </dl>
       <p className="book-details-pages">{details.edition.pageCount == null ? 'Page count not available' : `${details.edition.pageCount} pages`}</p>
       <div className="summary-heading">
@@ -167,7 +167,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
     if (action.kind === 'edit') await api.updateBookReview(editionId, review);
     else {
       await api.markBookAsRead(details.work.workId, editionId, { state, ...review });
-      if (!review.endDate && allowsReview(state)) setAttempt(current => current + 1);
+      if (!review.finishDate && allowsReview(state)) setAttempt(current => current + 1);
     }
     setDetails({ ...details, ...review, readingState: state });
     onReviewChange(review.rating ?? null);

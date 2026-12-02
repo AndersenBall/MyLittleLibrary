@@ -22,7 +22,7 @@ public static class LibraryHandler
         if (libraryEntry is null && readEntry is null) return TypedResults.NotFound();
 
         return TypedResults.Ok(new BookDetails(edition, work, libraryEntry is not null, readEntry?.State,
-            readEntry?.Rating, readEntry?.ReviewComment, readEntry?.StartDate, readEntry?.EndDate));
+            readEntry?.Rating, readEntry?.ReviewComment, readEntry?.StartDate, readEntry?.FinishDate));
     }
 
     public static async Task<Ok<IReadOnlyList<GalleryBook>>> GetBooks(ClaimsPrincipal user, IDocumentStore store, CancellationToken cancellationToken)

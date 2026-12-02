@@ -35,7 +35,7 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
   const [rating, setRating] = useState(initialEntry?.rating ?? null);
   const [reviewComment, setReviewComment] = useState(initialEntry?.reviewComment ?? '');
   const [startDate, setStartDate] = useState(initialEntry?.startDate ?? '');
-  const [endDate, setEndDate] = useState(() => initialEntry?.endDate ?? new Date().toISOString().slice(0, 10));
+  const [finishDate, setFinishDate] = useState(() => initialEntry?.finishDate ?? new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const editing = initialEntry !== undefined;
@@ -64,7 +64,7 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
         await onSave({
           state,
           ...(state !== 'ToBeRead' && { startDate: startDate || null }),
-          ...(showReview && { rating, reviewComment: reviewComment.trim() || null, endDate: endDate || null }),
+          ...(showReview && { rating, reviewComment: reviewComment.trim() || null, finishDate: finishDate || null }),
         });
         close();
       }
@@ -100,8 +100,8 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
       </label>}
       {showReview && <>
         <label className="review-field">
-          End date (optional)
-          <input type="date" value={endDate} min={startDate || undefined} max="9999-12-31" disabled={saving} onChange={event => setEndDate(event.target.value)} />
+          Finish date (optional)
+          <input type="date" value={finishDate} min={startDate || undefined} max="9999-12-31" disabled={saving} onChange={event => setFinishDate(event.target.value)} />
         </label>
         <label className="review-field">
           Review comment (optional)

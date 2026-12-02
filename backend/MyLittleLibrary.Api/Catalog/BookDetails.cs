@@ -6,4 +6,4 @@ public sealed record BookDetails(
     decimal? Rating,
     string? ReviewComment,
     DateOnly? StartDate,
-    DateOnly? EndDate);
+    DateOnly? FinishDate);

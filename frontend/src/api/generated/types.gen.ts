@@ -17,7 +17,7 @@ export type BookDetails = {
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
-    endDate?: string | null;
+    finishDate?: string | null;
 };
 
 export type BulkImportRequest = {
@@ -136,7 +136,7 @@ export type MarkBookAsReadRequest = {
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
-    endDate?: string | null;
+    finishDate?: string | null;
 };
 
 export type ProblemDetails = {
@@ -163,7 +163,7 @@ export type UpdateBookReviewRequest = {
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
-    endDate?: string | null;
+    finishDate?: string | null;
 };
 
 export type GetBookDetailsData = {

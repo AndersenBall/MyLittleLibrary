@@ -151,17 +151,17 @@ public sealed class StatsTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    private static async Task MarkReadAsync(HttpClient client, LibraryBook work, string editionId, DateOnly? endDate, DateOnly? startDate = null)
+    private static async Task MarkReadAsync(HttpClient client, LibraryBook work, string editionId, DateOnly? finishDate, DateOnly? startDate = null)
     {
         using var response = await client.PostAsJsonAsync("/api/reading-history/books",
-            new MarkBookAsReadRequest { WorkId = work.WorkId, EditionId = editionId, State = ReadingState.Read, Rating = 5, StartDate = startDate, EndDate = endDate }, Ct);
+            new MarkBookAsReadRequest { WorkId = work.WorkId, EditionId = editionId, State = ReadingState.Read, Rating = 5, StartDate = startDate, FinishDate = finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
-    private static async Task MarkStateAsync(HttpClient client, string workId, string editionId, ReadingState state, DateOnly? endDate = null)
+    private static async Task MarkStateAsync(HttpClient client, string workId, string editionId, ReadingState state, DateOnly? finishDate = null)
     {
         using var response = await client.PostAsJsonAsync("/api/reading-history/books",
-            new MarkBookAsReadRequest { WorkId = workId, EditionId = editionId, State = state, EndDate = endDate }, Ct);
+            new MarkBookAsReadRequest { WorkId = workId, EditionId = editionId, State = state, FinishDate = finishDate }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 }
