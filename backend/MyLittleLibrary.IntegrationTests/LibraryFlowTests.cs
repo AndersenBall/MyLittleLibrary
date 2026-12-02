@@ -38,6 +38,7 @@ public sealed class LibraryFlowTests
         Assert.Equal(Author, Assert.Single(search.Authors));
         Assert.Equal(1937, search.FirstPublicationYear);
         Assert.Equal([EditionId, IllustratedId], search.Editions.Select(e => e.EditionId));
+        Assert.Equal([EditionFormat.Audiobook, EditionFormat.Ebook], search.Editions.Select(e => e.Format));
         Assert.Equal(Isbn, Assert.Single(search.Editions[0].Isbn13));
         Assert.All(search.Editions, e => Assert.Null(e.PageCount));
         Assert.All(search.Editions, e => Assert.False(e.AlreadyAdded));
@@ -48,6 +49,8 @@ public sealed class LibraryFlowTests
         var added = await AddAsync(api.Client, IllustratedId);
         var saved = Assert.Single(await ShelfAsync(api.Client));
         Assert.Equal(IllustratedId, saved.EditionId);
+        Assert.Equal(EditionFormat.Ebook, saved.Format);
+        Assert.Equal(EditionFormat.Ebook, added.Format);
         Assert.Null(saved.CoverUrl);
         Assert.Equal(Author, Assert.Single(added.Authors));
         AssertImportRequests(api.Catalog.Requests.Skip(2));
@@ -66,16 +69,19 @@ public sealed class LibraryFlowTests
             Assert.Equal([EditionId, IllustratedId, PaperbackId], editions.Select(e => e.EditionId).Order(StringComparer.Ordinal));
             Assert.All(editions, e => Assert.Equal(WorkId, e.WorkId));
             var original = Assert.Single(editions, e => e.EditionId == EditionId);
+            Assert.Equal(EditionFormat.Audiobook, original.Format);
             Assert.Equal("054792822X", Assert.Single(original.Isbn10));
             Assert.Equal(Isbn, Assert.Single(original.Isbn13));
             Assert.Equal("2012", original.PublicationDate);
             Assert.Equal(300, original.PageCount);
             Assert.Equal("A description of this edition.", original.Description);
             var illustrated = Assert.Single(editions, e => e.EditionId == IllustratedId);
+            Assert.Equal(EditionFormat.Ebook, illustrated.Format);
             Assert.Equal("May 2015", illustrated.PublicationDate);
             Assert.Equal(352, illustrated.PageCount);
             Assert.Equal("An illustrated description.", illustrated.Description);
             var sparse = Assert.Single(editions, e => e.EditionId == PaperbackId);
+            Assert.Equal(EditionFormat.Print, sparse.Format);
             Assert.Empty(sparse.Isbn10);
             Assert.Empty(sparse.Isbn13);
             Assert.Null(sparse.CoverUrl);
@@ -103,6 +109,7 @@ public sealed class LibraryFlowTests
         var firstJson = await ReadAsync<JsonElement>(firstResponse, HttpStatusCode.OK);
         var first = Assert.IsType<CatalogEditionPage>(firstJson.Deserialize<CatalogEditionPage>(JsonSerializerOptions.Web));
         Assert.Equal(JsonValueKind.Null, firstJson.GetProperty("editions")[0].GetProperty("readingState").ValueKind);
+        Assert.Equal("Audiobook", firstJson.GetProperty("editions")[0].GetProperty("format").GetString());
         Assert.Equal(EditionId, Assert.Single(first.Editions).EditionId);
         Assert.Equal(300, first.Editions[0].PageCount);
         Assert.False(first.Editions[0].AlreadyAdded);
@@ -117,6 +124,7 @@ public sealed class LibraryFlowTests
         using var thirdResponse = await api.Client.GetAsync($"{EditionsPath}?offset={second.NextOffset}", Ct);
         var third = await ReadAsync<CatalogEditionPage>(thirdResponse, HttpStatusCode.OK);
         Assert.Equal(IllustratedId, Assert.Single(third.Editions).EditionId);
+        Assert.Equal(EditionFormat.Ebook, third.Editions[0].Format);
         Assert.Equal(352, third.Editions[0].PageCount);
         Assert.Null(third.NextOffset);
         Assert.Equal("?limit=25&offset=4", api.Catalog.Requests.Last().Query);
@@ -144,6 +152,26 @@ public sealed class LibraryFlowTests
         using var otherResponse = await other.GetAsync(EditionsPath, Ct);
         var otherPage = await ReadAsync<CatalogEditionPage>(otherResponse, HttpStatusCode.OK);
         Assert.False(Assert.Single(otherPage.Editions).AlreadyAdded);
+    }
+
+    [Fact]
+    public async Task SavedEditionFormatIsSerializedInDetailsAndBothGalleries()
+    {
+        await using var api = new ApiScenario();
+        using var marked = await MarkReadAsync(api.Client, EditionId);
+        Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+        using var added = await PostAsync(api.Client, EditionId);
+        Assert.Equal("Audiobook", (await ReadAsync<JsonElement>(added, HttpStatusCode.Created)).GetProperty("format").GetString());
+
+        using var details = await api.Client.GetAsync(DetailsPath(EditionId), Ct);
+        Assert.Equal("Audiobook", (await ReadAsync<JsonElement>(details, HttpStatusCode.OK)).GetProperty("edition").GetProperty("format").GetString());
+
+        foreach (var path in new[] { BooksPath, ReadingHistoryPath })
+        {
+            using var gallery = await api.Client.GetAsync(path, Ct);
+            var book = Assert.Single((await ReadAsync<JsonElement>(gallery, HttpStatusCode.OK)).EnumerateArray());
+            Assert.Equal("Audiobook", book.GetProperty("format").GetString());
+        }
     }
 
     [Fact]

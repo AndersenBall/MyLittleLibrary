@@ -11,6 +11,7 @@ import {
 } from '../api/api';
 import { ReadingHistoryDialog, Stars, readingStateLabels } from '../books/BookRating';
 import { BookDetailsDialog, type BookCollection } from '../books/BookDetailsDialog';
+import { editionFormatLabel } from '../books/editionFormatLabel';
 import ImportExportPage from '../import-export/ImportExportPage';
 import { paths, routeForPath, type Route } from './routes';
 
@@ -95,7 +96,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     {state === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{readingHistory ? 'No reading history yet' : 'Your shelf is waiting'}</h2><p>{readingHistory ? 'Find a book in the catalog and choose a reading state.' : 'Search the catalog to find your next favorite book, then add it here.'}</p><button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button></div>}
     {state === 'ready' && books.length > 0 && <div className="book-grid">{books.map(book => <button className="book-card" key={book.editionId} type="button" onClick={() => setSelected(book)} aria-label={`View details for ${book.title}`}>
       <Cover src={book.coverUrl} title={book.title} authors={book.authors} />
-      <div className="book-info"><h2>{book.title}</h2>{'addedAt' in book
+      <div className="book-info"><h2>{book.title}</h2>{editionFormatLabel(book.format) && <p>{editionFormatLabel(book.format)}</p>}{'addedAt' in book
         ? <p>{book.authors.join(', ') || 'Unknown author'}</p>
         : <><p>{readingStateLabels[book.state]}</p>{book.rating != null && <Stars rating={book.rating} />}</>}</div>
     </button>)}</div>}
@@ -232,7 +233,7 @@ function AddBooks({ navigate, api }: { navigate: (route: Route) => void; api: Li
           <div className="result-details">
             <h3>{result.title}</h3>
             <p className="edition-details">
-              {[result.publicationDate, result.publishers[0], result.pageCount && `${result.pageCount} pages`, isbn && `ISBN ${isbn}`].filter(Boolean).join(' · ')}{' '}
+              {[editionFormatLabel(result.format), result.publicationDate, result.publishers[0], result.pageCount && `${result.pageCount} pages`, isbn && `ISBN ${isbn}`].filter(Boolean).join(' · ')}{' '}
               <a href={result.editionUrl} target="_blank" rel="noreferrer">Open Library edition</a>
             </p>
             <div className="edition-actions">

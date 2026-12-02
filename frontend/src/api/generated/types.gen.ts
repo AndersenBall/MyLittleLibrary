@@ -43,6 +43,7 @@ export type BulkImportRow = {
 export type CatalogEdition = {
     editionId: string;
     title: string;
+    format: EditionFormat;
     publishers: Array<string>;
     publicationDate?: string | null;
     pageCount?: number | null;
@@ -68,9 +69,12 @@ export type CatalogWork = {
     editions: Array<CatalogEdition>;
 };
 
+export type EditionFormat = 'Print' | 'Ebook' | 'Audiobook';
+
 export type GalleryBook = {
     editionId: string;
     title: string;
+    format: EditionFormat;
     authors: Array<string>;
     coverUrl?: string | null;
     addedAt: string;
@@ -108,6 +112,7 @@ export type LibraryEdition = {
     editionId: string;
     workId: string;
     title: string;
+    format: EditionFormat;
     publishers: Array<string>;
     publicationDate?: string | null;
     pageCount?: number | null;
@@ -151,6 +156,7 @@ export type ProblemDetails = {
 export type ReadGalleryBook = {
     editionId: string;
     title: string;
+    format: EditionFormat;
     authors: Array<string>;
     coverUrl?: string | null;
     state: ReadingState;
