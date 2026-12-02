@@ -141,7 +141,7 @@ internal sealed class ApiScenario : IAsyncDisposable
 
 internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessageHandler
 {
-    private const string SearchFields = "key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i,editions.language";
+    private const string SearchFields = "key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i,editions.language,editions.format";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
     private readonly ConcurrentQueue<string> pendingQueries = new(expectedQueries);
     public ConcurrentQueue<Uri> Requests { get; } = new();
@@ -262,8 +262,8 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
           "first_publish_year": 1937,
           "editions": { "docs": [
             { "key": "/books/OL100001M", "title": "The Hobbit", "language": ["eng"], "isbn": ["054792822X", "9780547928227"],
-              "publisher": ["Mariner Books"], "publish_date": ["2012"], "cover_i": 1234 },
-            { "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "language": ["/languages/eng"] },
+              "publisher": ["Mariner Books"], "publish_date": ["2012"], "cover_i": 1234, "format": ["Digital Audiobook"] },
+            { "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "language": ["/languages/eng"], "format": ["Ebook"] },
             { "key": "/books/OL100004M", "title": "The Hobbit (French)", "language": ["fre"] }
           ] }
         }, {
@@ -276,7 +276,7 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
 
     private const string HobbitEdition = """
         { "key": "/books/OL100001M", "title": "The Hobbit", "works": [{ "key": "/works/OL10000W" }],
-          "languages": [{ "key": "/languages/eng" }], "publish_date": "2012", "number_of_pages": 300,
+          "languages": [{ "key": "/languages/eng" }], "publish_date": "2012", "number_of_pages": 300, "physical_format": "Digital Audiobook",
           "isbn_10": ["054792822X"], "isbn_13": ["9780547928227"], "publishers": ["Mariner Books"], "covers": [1234],
           "description": { "value": "A description of this edition." } }
         """;
@@ -296,7 +296,7 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
                 var docs = string.Join(',', page.Select(id => id switch
                 {
                     "OL100001M" => HobbitEdition,
-                    "OL100002M" => """{ "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "languages": [{ "key": "/languages/fre" }, { "key": "/languages/eng" }], "publish_date": "May 2015", "number_of_pages": 352, "description": "An illustrated description." }""",
+                    "OL100002M" => """{ "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "languages": [{ "key": "/languages/fre" }, { "key": "/languages/eng" }], "publish_date": "May 2015", "number_of_pages": 352, "description": "An illustrated description.", "physical_format": "Ebook" }""",
                     "OL100006M" => """{ "key": "/books/OL100006M", "title": "The Hobbit (special edition)", "languages": [{ "key": "/languages/eng" }] }""",
                     "OL100007M" => """{ "key": "/books/OL100007M", "title": "The Hobbit (collectors edition)", "languages": [{ "key": "/languages/eng" }] }""",
                     "OL100004M" or "OL100005M" => $$"""{ "key": "/books/{{id}}", "title": "The Hobbit (French)", "languages": [{ "key": "/languages/fre" }] }""",

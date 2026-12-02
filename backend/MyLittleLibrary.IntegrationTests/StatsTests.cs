@@ -43,7 +43,7 @@ public sealed class StatsTests
                 await session.StoreAsync(new LibraryEdition
                 {
                     EditionId = editionId, WorkId = work.WorkId, Title = work.Title, PageCount = pages,
-                    Publishers = [], Isbn10 = [], Isbn13 = []
+                    Publishers = [], Isbn10 = [], Isbn13 = [], Format = EditionFormat.Print
                 }, LibraryEdition.DocumentId(editionId), Ct);
             await session.SaveChangesAsync(Ct);
         }
@@ -86,7 +86,7 @@ public sealed class StatsTests
                          ("OL5M", mystery, 800), ("OL6M", mystery, 700), ("OL7M", fantasy, null), ("OL8M", fantasy, null) })
             {
                 await session.StoreAsync(new LibraryEdition { EditionId = editionId, WorkId = work.WorkId, Title = work.Title,
-                    PageCount = pages, Publishers = [], Isbn10 = [], Isbn13 = [] }, LibraryEdition.DocumentId(editionId), Ct);
+                    PageCount = pages, Publishers = [], Isbn10 = [], Isbn13 = [], Format = EditionFormat.Print }, LibraryEdition.DocumentId(editionId), Ct);
             }
             await session.SaveChangesAsync(Ct);
         }

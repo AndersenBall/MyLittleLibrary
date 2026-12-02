@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiMessage, type BookDetails, type LibraryApi } from '../api/api';
 import { ReadingHistoryDialog, Stars, allowsReview, readingStateLabels } from './BookRating';
+import { editionFormatLabel } from './editionFormatLabel';
 
 export type BookCollection = 'library' | 'reading history';
 
@@ -140,7 +141,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
         {details.startDate && <><dt>Start date</dt><dd><time dateTime={details.startDate}>{details.startDate}</time></dd></>}
         {details.finishDate && <><dt>Finish date</dt><dd><time dateTime={details.finishDate}>{details.finishDate}</time></dd></>}
       </dl>
-      <p className="book-details-pages">{details.edition.pageCount == null ? 'Page count not available' : `${details.edition.pageCount} pages`}</p>
+      <p className="book-details-pages">{[editionFormatLabel(details.edition.format), details.edition.pageCount == null ? 'Page count not available' : `${details.edition.pageCount} pages`].filter(Boolean).join(' · ')}</p>
       <div className="summary-heading">
         <button className="button button-secondary summary-toggle" type="button" onClick={() => setSummary(current => current === 'work' ? 'edition' : 'work')} aria-label={`Show ${summary === 'work' ? 'edition' : 'book'} summary`} aria-controls="book-summary">↔</button>
         <h3>Summary: <span>{summary === 'work' ? 'Book' : 'Edition'}</span></h3>

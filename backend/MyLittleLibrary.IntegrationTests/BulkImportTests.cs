@@ -249,37 +249,37 @@ public sealed class BulkImportTests
         }, string.Empty, LibraryBook.DocumentId("OL20002W"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200001M", WorkId = "OL20000W", Title = "ISBN-10 edition", Publishers = [],
+            EditionId = "OL200001M", WorkId = "OL20000W", Title = "ISBN-10 edition", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = ["1000000001"], Isbn13 = []
         }, string.Empty, LibraryEdition.DocumentId("OL200001M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200002M", WorkId = "OL20000W", Title = "Both-membership edition", Publishers = [],
+            EditionId = "OL200002M", WorkId = "OL20000W", Title = "Both-membership edition", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = ["054792822X"], Isbn13 = ["9780547928227"]
         }, string.Empty, LibraryEdition.DocumentId("OL200002M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200003M", WorkId = "OL20000W", Title = "Read-only edition", Publishers = [],
+            EditionId = "OL200003M", WorkId = "OL20000W", Title = "Read-only edition", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = [], Isbn13 = ["9780553386790"]
         }, string.Empty, LibraryEdition.DocumentId("OL200003M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200004M", WorkId = "OL20000W", Title = "New edition", Publishers = [],
+            EditionId = "OL200004M", WorkId = "OL20000W", Title = "New edition", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = [], Isbn13 = ["9784000000000"]
         }, string.Empty, LibraryEdition.DocumentId("OL200004M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200005M", WorkId = "OL29999W", Title = "Missing work edition", Publishers = [],
+            EditionId = "OL200005M", WorkId = "OL29999W", Title = "Missing work edition", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = [], Isbn13 = ["9782000000006"]
         }, string.Empty, LibraryEdition.DocumentId("OL200005M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200006M", WorkId = "OL20001W", Title = "Ambiguous one", Publishers = [],
+            EditionId = "OL200006M", WorkId = "OL20001W", Title = "Ambiguous one", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = [], Isbn13 = ["9783000000003"]
         }, string.Empty, LibraryEdition.DocumentId("OL200006M"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200007M", WorkId = "OL20002W", Title = "Ambiguous two", Publishers = [],
+            EditionId = "OL200007M", WorkId = "OL20002W", Title = "Ambiguous two", Publishers = [], Format = EditionFormat.Print,
             Isbn10 = [], Isbn13 = ["9783000000003"]
         }, string.Empty, LibraryEdition.DocumentId("OL200007M"), Ct);
         await session.SaveChangesAsync(Ct);

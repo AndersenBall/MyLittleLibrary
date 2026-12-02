@@ -7,7 +7,7 @@ public class CatalogUnavailableException(Exception? inner = null)
 
 public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit rateLimit)
 {
-    private const string SearchFields = "key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i,editions.language";
+    private const string SearchFields = "key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i,editions.language,editions.format";
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
@@ -28,7 +28,8 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             foreach (var doc in Array(work, "editions", "docs"))
             {
                 if (!IsEnglishEdition(doc) || ReadKey(doc, "/books/", EditionIdPattern()) is not { } id || editions.ContainsKey(id)) continue;
-                editions.Add(id, CreateEdition(id, Text(doc, "title") ?? title, Texts(doc, "publisher"),
+                // The search index projects the edition's physical_format as format.
+                editions.Add(id, CreateEdition(id, Text(doc, "title") ?? title, Texts(doc, "format").FirstOrDefault(), Texts(doc, "publisher"),
                     Texts(doc, "publish_date").FirstOrDefault(), Texts(doc, "isbn"), PositiveInt(Property(doc, "cover_i"))));
             }
             if (editions.Count > 0)
@@ -148,7 +149,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
                 throw new CatalogUnavailableException();
             if (Array(doc, "languages").Any(language => Text(language, "key") == "/languages/eng"))
                 englishIds.Add(id);
-            editions.Add(id, CreateEdition(id, Text(doc, "title") ?? "Untitled edition", Texts(doc, "publishers"),
+            editions.Add(id, CreateEdition(id, Text(doc, "title") ?? "Untitled edition", Text(doc, "physical_format"), Texts(doc, "publishers"),
                 Text(doc, "publish_date"),
                 Texts(doc, "isbn_10").Concat(Texts(doc, "isbn_13")),
                 Array(doc, "covers").Select(PositiveInt).FirstOrDefault(x => x.HasValue), ReadPageCount(doc),
@@ -184,14 +185,23 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         }
     }
 
-    private static CatalogEdition CreateEdition(string id, string title, string[] publishers,
+    private static CatalogEdition CreateEdition(string id, string title, string? physicalFormat, string[] publishers,
         string? date, IEnumerable<string> values, int? cover, int? pageCount = null, string? description = null)
     {
         var isbns = values.Select(ParseIsbn).OfType<string>().Distinct().ToArray();
-        return new(id, title, publishers, date, pageCount,
+        return new(id, title, ClassifyFormat(physicalFormat), publishers, date, pageCount,
             isbns.Where(i => i.Length == 10).ToArray(), isbns.Where(i => i.Length == 13).ToArray(),
             cover is null ? null : $"https://covers.openlibrary.org/b/id/{cover}-M.jpg?default=false",
             $"https://openlibrary.org/books/{id}", false, Description: description);
+    }
+
+    private static EditionFormat ClassifyFormat(string? physicalFormat)
+    {
+        bool Contains(string keyword) => physicalFormat?.Contains(keyword, StringComparison.OrdinalIgnoreCase) == true;
+
+        if (Contains("audio") || Contains("sound") || Contains("recording")) return EditionFormat.Audiobook;
+        if (Contains("e-book") || Contains("ebook") || Contains("epub") || Contains("digital")) return EditionFormat.Ebook;
+        return EditionFormat.Print;
     }
 
     private static string? ParseIsbn(string value)

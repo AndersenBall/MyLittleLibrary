@@ -674,6 +674,7 @@
           "alreadyAdded",
           "editionId",
           "editionUrl",
+          "format",
           "isbn10",
           "isbn13",
           "publishers",
@@ -687,6 +688,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat"
           },
           "publishers": {
             "type": "array",
@@ -801,11 +805,20 @@
         },
         "additionalProperties": false
       },
+      "EditionFormat": {
+        "enum": [
+          "Print",
+          "Ebook",
+          "Audiobook"
+        ],
+        "type": "string"
+      },
       "GalleryBook": {
         "required": [
           "addedAt",
           "authors",
           "editionId",
+          "format",
           "title"
         ],
         "type": "object",
@@ -815,6 +828,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat"
           },
           "authors": {
             "type": "array",
@@ -945,6 +961,7 @@
       "LibraryEdition": {
         "required": [
           "editionId",
+          "format",
           "isbn10",
           "isbn13",
           "publishers",
@@ -961,6 +978,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat"
           },
           "publishers": {
             "type": "array",
@@ -1128,6 +1148,7 @@
         "required": [
           "authors",
           "editionId",
+          "format",
           "state",
           "title"
         ],
@@ -1138,6 +1159,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/EditionFormat"
           },
           "authors": {
             "type": "array",

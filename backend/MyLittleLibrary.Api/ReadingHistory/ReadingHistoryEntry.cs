@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 [JsonConverter(typeof(ReadingStateJsonConverter))]
@@ -19,7 +20,7 @@ public sealed class ReadingHistoryEntry
     public static string DocumentId(string ownerKey, string editionId) => $"ReadingHistoryEntries/{ownerKey}/{editionId}";
 
     public ReadGalleryBook ToGallery(LibraryEdition edition, LibraryBook work) =>
-        new(EditionId, edition.Title, work.Authors, edition.CoverUrl, State, Rating);
+        new(EditionId, edition.Title, edition.Format, work.Authors, edition.CoverUrl, State, Rating);
 }
 
 public sealed class MarkBookAsReadRequest
@@ -41,4 +42,5 @@ public sealed class UpdateBookReviewRequest
     public DateOnly? FinishDate { get; init; }
 }
 
-public sealed record ReadGalleryBook(string EditionId, string Title, string[] Authors, string? CoverUrl, ReadingState State, decimal? Rating);
+public sealed record ReadGalleryBook(string EditionId, string Title, [property: Required] EditionFormat Format,
+    string[] Authors, string? CoverUrl, ReadingState State, decimal? Rating);
