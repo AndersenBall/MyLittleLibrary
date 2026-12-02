@@ -1,7 +1,7 @@
 public sealed class LibraryEntry
 {
     public required string OwnerKey { get; init; }
-    public required string BookId { get; init; }
+    public required string EditionId { get; init; }
     public DateTimeOffset AddedAt { get; init; }
 
     public static string DocumentId(string ownerKey, string editionId) => $"LibraryEntries/{ownerKey}/{editionId}";

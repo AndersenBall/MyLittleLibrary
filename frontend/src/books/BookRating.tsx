@@ -24,9 +24,10 @@ export function Stars({ rating }: { rating: number }) {
   </span>;
 }
 
-export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
+export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, onClose, onSave }: {
   title: string;
   initialEntry?: ReadingHistoryInput;
+  reviewOnly?: boolean;
   onClose: () => void;
   onSave: (entry: ReadingHistoryInput) => Promise<void>;
 }) {
@@ -35,7 +36,7 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
   const [rating, setRating] = useState(initialEntry?.rating ?? null);
   const [reviewComment, setReviewComment] = useState(initialEntry?.reviewComment ?? '');
   const [startDate, setStartDate] = useState(initialEntry?.startDate ?? '');
-  const [finishDate, setFinishDate] = useState(() => initialEntry?.finishDate ?? new Date().toISOString().slice(0, 10));
+  const [finishDate, setFinishDate] = useState(() => initialEntry ? initialEntry.finishDate ?? '' : new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const editing = initialEntry !== undefined;
@@ -69,18 +70,20 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
         close();
       }
       catch (error) {
-        setError(apiMessage(error, editing ? 'Couldn’t save your review. Please try again.' : 'Couldn’t save your reading state. Please try again.'));
+        setError(apiMessage(error, reviewOnly ? 'Couldn’t save your review. Please try again.' : 'Couldn’t save your reading state. Please try again.'));
         setSaving(false);
       }
     }}>
-      <h2 id="rating-title">{editing ? 'Edit review' : 'Mark as read'}</h2>
+      <h2 id="rating-title">{reviewOnly ? 'Edit review' : editing ? 'Update reading state' : 'Mark as read'}</h2>
       <p className="rating-book-title">{title}</p>
-      {!editing && <label className="review-field">
+      {!reviewOnly && <label className="review-field">
         Reading state
         <select value={state} disabled={saving} onChange={event => setState(event.target.value as ReadingState)}>
           {Object.entries(readingStateLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>}
+      {initialEntry && !reviewOnly && ((!showReview && (initialEntry.rating != null || initialEntry.reviewComment || initialEntry.finishDate))
+        || (state === 'ToBeRead' && initialEntry.startDate)) && <p>Saving will clear details that don’t apply to this reading state.</p>}
       {showReview && <fieldset className="rating-field" disabled={saving}>
         <legend>Rating (optional). Half stars are allowed.</legend>
         <div className="rating-picker">
@@ -111,7 +114,7 @@ export function ReadingHistoryDialog({ title, initialEntry, onClose, onSave }: {
       {error && <p className="form-message" role="alert">{error}</p>}
       <div className="rating-actions">
         <button className="button button-secondary" type="button" disabled={saving} onClick={close}>Cancel</button>
-        <button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save review' : 'Save reading state'}</button>
+        <button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : reviewOnly ? 'Save review' : 'Save reading state'}</button>
       </div>
     </form>
   </dialog>;

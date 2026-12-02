@@ -1,9 +1,9 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, MarkBookAsReadRequest, UpdateBookReviewRequest } from './generated/types.gen';
-import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReview } from './generated/sdk.gen';
+import type { BulkImportRow, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import { addLibraryBook as add, bulkImportLibraryBooks, getBookDetails as details, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReadingState, updateBookReview } from './generated/sdk.gen';
 export type { BookDetails, CatalogEdition, CatalogWork, GalleryBook, ReadGalleryBook, ReadingState } from './generated/types.gen';
 export type BookReview = UpdateBookReviewRequest;
-export type ReadingHistoryInput = Omit<MarkBookAsReadRequest, 'workId' | 'editionId'>;
+export type ReadingHistoryInput = UpdateBookReadingStateRequest;
 export type StatusObserver = (status: number) => void;
 
 function observeStatus(onStatus?: StatusObserver): typeof fetch | undefined {
@@ -55,6 +55,9 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     },
     async removeReadBook(editionId: string) {
       await removeReadBook({ client, path: { editionId }, throwOnError: true });
+    },
+    async updateBookReadingState(editionId: string, entry: ReadingHistoryInput) {
+      await updateBookReadingState({ client, path: { editionId }, body: entry, throwOnError: true });
     },
     async updateBookReview(editionId: string, review: BookReview) {
       await updateBookReview({ client, path: { editionId }, body: review, throwOnError: true });

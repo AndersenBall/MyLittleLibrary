@@ -172,7 +172,7 @@ public static class BulkImportHandler
             await session.StoreAsync(new LibraryEntry
             {
                 OwnerKey = ownerKey,
-                BookId = LibraryEdition.DocumentId(editionId),
+                EditionId = LibraryEdition.DocumentId(editionId),
                 AddedAt = now
             }, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
             pendingLibraryEntries.Add(editionId);

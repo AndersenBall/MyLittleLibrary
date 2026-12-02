@@ -33,15 +33,15 @@ public static class LibraryHandler
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(x => x.OwnerKey == ownerKey)
             .OrderByDescending(x => x.AddedAt)
-            .ThenBy(x => x.BookId)
+            .ThenBy(x => x.EditionId)
             .ToListAsync(cancellationToken);
         if (entries.Count == 0) return TypedResults.Ok<IReadOnlyList<GalleryBook>>([]);
-        var books = await session.LoadAsync<LibraryEdition>(entries.Select(x => x.BookId), cancellationToken);
+        var books = await session.LoadAsync<LibraryEdition>(entries.Select(x => x.EditionId), cancellationToken);
         var works = await session.LoadAsync<LibraryBook>(books.Values.Where(b => b is not null)
             .Select(b => LibraryBook.DocumentId(b.WorkId)), cancellationToken);
         var gallery = new List<GalleryBook>(entries.Count);
         foreach (var entry in entries)
-            if (books[entry.BookId] is { } book && works[LibraryBook.DocumentId(book.WorkId)] is { } work)
+            if (books[entry.EditionId] is { } book && works[LibraryBook.DocumentId(book.WorkId)] is { } work)
                 gallery.Add(book.ToGallery(entry, work));
         return TypedResults.Ok<IReadOnlyList<GalleryBook>>(gallery);
     }
@@ -70,7 +70,7 @@ public static class LibraryHandler
         {
             var (entry, book, work, created) = await BookStore.SaveAsync(input.WorkId, input.EditionId, store, catalog, logger,
                 editionId => LibraryEntry.DocumentId(ownerKey, editionId),
-                book => new LibraryEntry { OwnerKey = ownerKey, BookId = LibraryEdition.DocumentId(book.EditionId), AddedAt = DateTimeOffset.UtcNow },
+                book => new LibraryEntry { OwnerKey = ownerKey, EditionId = LibraryEdition.DocumentId(book.EditionId), AddedAt = DateTimeOffset.UtcNow },
                 cancellationToken);
             var result = book.ToGallery(entry, work);
             if (created) return TypedResults.Json(result, statusCode: StatusCodes.Status201Created);

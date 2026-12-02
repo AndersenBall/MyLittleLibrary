@@ -84,6 +84,11 @@ readingHistory.MapPost("/books", ReadingHistoryHandler.MarkAsRead)
     .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 readingHistory.MapDelete("/books/{editionId}", ReadingHistoryHandler.RemoveReadBook)
     .WithName("removeReadBook");
+readingHistory.MapPut("/books/{editionId}", ReadingHistoryHandler.UpdateReadingState)
+    .WithName("updateBookReadingState")
+    .ProducesProblem(StatusCodes.Status400BadRequest)
+    .ProducesProblem(StatusCodes.Status409Conflict)
+    .Produces(StatusCodes.Status415UnsupportedMediaType);
 readingHistory.MapPut("/books/{editionId}/review", ReadingHistoryHandler.UpdateReview)
     .WithName("updateBookReview")
     .ProducesProblem(StatusCodes.Status400BadRequest)

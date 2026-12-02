@@ -1,27 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage, type BookDetails, type LibraryApi } from '../api/api';
+import { apiMessage, type BookDetails, type LibraryApi, type ReadingState } from '../api/api';
 import { ReadingHistoryDialog, Stars, allowsReview, readingStateLabels } from './BookRating';
 import { editionFormatLabel } from './editionFormatLabel';
 
 export type BookCollection = 'library' | 'reading history';
 
 type BookAction =
-  | { kind: 'details' | 'edit' | 'mark-read' | 'add-library' }
+  | { kind: 'details' | 'edit' | 'update-state' | 'mark-read' | 'add-library' }
   | { kind: 'menu'; error?: string }
   | { kind: 'remove'; target: BookCollection; pending?: boolean; error?: string };
 
-export function BookDetailsDialog({ editionId, title, api, collection, onClose, onRemove, onReviewChange }: {
+export function BookDetailsDialog({ editionId, title, api, collection, onClose, onRemove, onReadingHistoryChange }: {
   editionId: string;
   title: string;
   api: LibraryApi;
   collection: BookCollection;
   onClose: () => void;
   onRemove: () => void;
-  onReviewChange: (rating: number | null) => void;
+  onReadingHistoryChange: (state: ReadingState, rating: number | null) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const actionsButton = useRef<HTMLButtonElement>(null);
+  const readingStateButton = useRef<HTMLButtonElement>(null);
   const [details, setDetails] = useState<BookDetails>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -31,7 +32,7 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
   const adding = action.kind === 'add-library';
   const actionsOpen = action.kind === 'menu' || adding;
   const pending = adding || removing;
-  const ratingOpen = action.kind === 'edit' || action.kind === 'mark-read';
+  const ratingOpen = action.kind === 'edit' || action.kind === 'update-state' || action.kind === 'mark-read';
   const readingState = details?.readingState;
 
   useEffect(() => {
@@ -133,7 +134,11 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
       <p className="book-details-author">{details.work.authors.join(', ') || 'Unknown author'}</p>
       <dl className="book-details-list">
         <dt>In your library</dt><dd>{details.inLibrary ? 'Yes' : 'No'}</dd>
-        <dt>Reading state</dt><dd>{readingState ? readingStateLabels[readingState] : 'Not recorded'}</dd>
+        <dt>Reading state</dt><dd><button ref={readingStateButton} className="button button-secondary" type="button"
+          disabled={pending} aria-haspopup="dialog" aria-label={`Reading state: ${readingState ? readingStateLabels[readingState] : 'Not recorded'}`}
+          onClick={() => setAction({ kind: readingState ? 'update-state' : 'mark-read' })}>
+          {readingState ? readingStateLabels[readingState] : 'Not recorded'}
+        </button></dd>
         {allowsReview(readingState) && <><dt>Rating</dt><dd className="book-details-rating">
           {details.rating == null ? 'Not rated' : <Stars rating={details.rating} />}
           <span aria-hidden="true">·</span><button className="button button-secondary" type="button" disabled={pending} onClick={() => setAction({ kind: 'edit' })}>Edit review</button>
@@ -161,16 +166,20 @@ export function BookDetailsDialog({ editionId, title, api, collection, onClose, 
       {details.reviewComment && <dl className="book-details-list"><dt>Your review</dt><dd className="review-text">{details.reviewComment}</dd></dl>}
     </>}
   </dialog>
-  {ratingOpen && details && <ReadingHistoryDialog title={title} initialEntry={action.kind === 'edit' && readingState ? { ...details, state: readingState } : undefined} onClose={() => {
-    if (action.kind === 'mark-read') dismissAction();
-    else setAction({ kind: 'details' });
+  {ratingOpen && details && <ReadingHistoryDialog title={title} reviewOnly={action.kind === 'edit'}
+    initialEntry={readingState ? { ...details, state: readingState } : undefined} onClose={() => {
+    setAction({ kind: 'details' });
+    if (action.kind !== 'edit') readingStateButton.current?.focus();
   }} onSave={async ({ state, ...review }) => {
     if (action.kind === 'edit') await api.updateBookReview(editionId, review);
+    else if (action.kind === 'update-state') await api.updateBookReadingState(editionId, { state, ...review });
     else {
       await api.markBookAsRead(details.work.workId, editionId, { state, ...review });
       if (!review.finishDate && allowsReview(state)) setAttempt(current => current + 1);
     }
-    setDetails({ ...details, ...review, readingState: state });
-    onReviewChange(review.rating ?? null);
+    const rating = review.rating ?? null;
+    setDetails({ ...details, readingState: state, rating, reviewComment: review.reviewComment ?? null,
+      startDate: review.startDate ?? null, finishDate: review.finishDate ?? null });
+    onReadingHistoryChange(state, rating);
   }} />}</>;
 }

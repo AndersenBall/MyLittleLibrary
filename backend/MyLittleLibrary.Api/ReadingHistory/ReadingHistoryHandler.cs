@@ -30,12 +30,8 @@ public static class ReadingHistoryHandler
         MarkBookAsReadRequest input, ClaimsPrincipal user, IDocumentStore store, OpenLibraryClient catalog, ILogger<LibraryBook> logger, CancellationToken ct)
     {
         var reviewComment = input.ReviewComment?.Trim();
-        if (!AllowsReview(input.State) && (input.Rating is not null || !string.IsNullOrEmpty(reviewComment) || input.FinishDate is not null))
-            return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can have a rating, review, or finish date.", statusCode: 400);
-        if (input.State == ReadingState.ToBeRead && input.StartDate is not null)
-            return TypedResults.Problem(detail: "To Be Read entries cannot have a start date.", statusCode: 400);
         var finishDate = input.FinishDate ?? (AllowsReview(input.State) ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly?)null);
-        if (ValidateReview(input.Rating, reviewComment, input.StartDate, finishDate) is { } error) return error;
+        if (ValidateState(input.State, input.Rating, reviewComment, input.StartDate, finishDate) is { } error) return error;
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
@@ -64,21 +60,33 @@ public static class ReadingHistoryHandler
         return TypedResults.NoContent();
     }
 
-    public static async Task<Results<NoContent, NotFound, ProblemHttpResult>> UpdateReview(
-        string editionId, UpdateBookReviewRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    public static Task<Results<NoContent, NotFound, ProblemHttpResult>> UpdateReview(
+        string editionId, UpdateBookReviewRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        UpdateEntry(editionId, input, null, user, store, ct);
+
+    public static Task<Results<NoContent, NotFound, ProblemHttpResult>> UpdateReadingState(
+        string editionId, UpdateBookReadingStateRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        UpdateEntry(editionId, input, input.State, user, store, ct);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> UpdateEntry(
+        string editionId, UpdateBookReviewRequest input, ReadingState? state, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (!LibraryEdition.IsValidEditionId(editionId)) return TypedResults.NotFound();
         var reviewComment = input.ReviewComment?.Trim();
-        if (ValidateReview(input.Rating, reviewComment, input.StartDate, input.FinishDate) is { } error) return error;
+        var error = state is { } newState
+            ? ValidateState(newState, input.Rating, reviewComment, input.StartDate, input.FinishDate)
+            : ValidateReview(input.Rating, reviewComment, input.StartDate, input.FinishDate);
+        if (error is not null) return error;
 
         using var session = store.OpenAsyncSession();
         session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
         var entry = await session.LoadAsync<ReadingHistoryEntry>(
             ReadingHistoryEntry.DocumentId(LibraryAuthentication.OwnerKey(user), editionId), ct);
         if (entry is null) return TypedResults.NotFound();
-        if (!AllowsReview(entry.State))
+        if (state is null && !AllowsReview(entry.State))
             return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can be reviewed.", statusCode: 400);
 
+        entry.State = state ?? entry.State;
         entry.Rating = input.Rating;
         entry.ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment;
         entry.StartDate = input.StartDate;
@@ -86,12 +94,21 @@ public static class ReadingHistoryHandler
         try { await session.SaveChangesAsync(ct); }
         catch (ConcurrencyException)
         {
-            return TypedResults.Problem(detail: "This read entry changed. Reopen the book to see the latest review.", statusCode: 409);
+            return TypedResults.Problem(detail: "This reading history entry changed. Reopen the book to see the latest details.", statusCode: 409);
         }
         return TypedResults.NoContent();
     }
 
     private static bool AllowsReview(ReadingState state) => state is ReadingState.Read or ReadingState.DidNotFinish;
+
+    private static ProblemHttpResult? ValidateState(ReadingState state, decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
+    {
+        if (!AllowsReview(state) && (rating is not null || !string.IsNullOrEmpty(reviewComment) || finishDate is not null))
+            return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can have a rating, review, or finish date.", statusCode: 400);
+        if (state == ReadingState.ToBeRead && startDate is not null)
+            return TypedResults.Problem(detail: "To Be Read entries cannot have a start date.", statusCode: 400);
+        return ValidateReview(rating, reviewComment, startDate, finishDate);
+    }
 
     private static ProblemHttpResult? ValidateReview(decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
     {

@@ -23,9 +23,9 @@ public static class StatsHandler
         var shelf = await session.Query<LibraryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(entry => entry.OwnerKey == ownerKey)
-            .Select(entry => new { entry.BookId })
+            .Select(entry => new { entry.EditionId })
             .ToListAsync(ct);
-        var shelfIds = shelf.Select(entry => entry.BookId).ToArray();
+        var shelfIds = shelf.Select(entry => entry.EditionId).ToArray();
         var finishedIds = finished.Select(entry => LibraryEdition.DocumentId(entry.EditionId)).ToArray();
         var editions = await session.LoadAsync<LibraryEdition>(shelfIds.Concat(finishedIds).Distinct(StringComparer.OrdinalIgnoreCase), ct);
         var pagesRead = finishedIds.Sum(id => (long)Math.Max(0, editions.GetValueOrDefault(id)?.PageCount ?? 0));

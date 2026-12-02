@@ -107,9 +107,9 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         refreshStats();
         heading.current?.focus();
       }}
-      onReviewChange={rating => {
+      onReadingHistoryChange={(state, rating) => {
         if (readingHistory) {
-          setBooks(current => current.map(book => book.editionId === selected.editionId ? { ...book, rating } : book));
+          setBooks(current => current.map(book => book.editionId === selected.editionId && 'state' in book ? { ...book, state, rating } : book));
           refreshStats();
         }
       }} />}

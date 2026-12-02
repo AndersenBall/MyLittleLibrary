@@ -10,7 +10,7 @@ public sealed class ReadingHistoryEntry
     public required string OwnerKey { get; init; }
     public required string WorkId { get; init; }
     public required string EditionId { get; init; }
-    public ReadingState State { get; init; } = ReadingState.Read;
+    public ReadingState State { get; set; } = ReadingState.Read;
     public decimal? Rating { get; set; }
     public string? ReviewComment { get; set; }
     public DateOnly? StartDate { get; set; }
@@ -33,12 +33,17 @@ public sealed class MarkBookAsReadRequest
     public DateOnly? FinishDate { get; init; }
 }
 
-public sealed class UpdateBookReviewRequest
+public class UpdateBookReviewRequest
 {
     public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? FinishDate { get; init; }
+}
+
+public sealed class UpdateBookReadingStateRequest : UpdateBookReviewRequest
+{
+    public required ReadingState State { get; init; }
 }
 
 public sealed record ReadGalleryBook(string EditionId, string Title, EditionFormat Format,
