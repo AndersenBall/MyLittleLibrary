@@ -1,6 +1,5 @@
 services:
   ravendb:
-    # Stable localhost target for tailnet-only RavenDB Studio access.
     ports:
       - "127.0.0.1:18082:8080"
   api:
