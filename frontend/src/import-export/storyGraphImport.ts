@@ -1,6 +1,6 @@
 import type { CatalogEdition, LibraryApi, StatusObserver } from '../api/api';
 
-type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null };
+type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null; startDate: string | null; finishDate: string | null; dateError: boolean };
 type ImportStatus = 'added' | 'markedRead' | 'readOnly' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'notOwned' | 'failed';
 type ImportBook = Pick<StoryGraphRow, 'title' | 'isbn'>;
 export type ImportResponse = { operation: string; httpStatus?: number; message: string; failed?: boolean };
@@ -78,6 +78,22 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
+function parseDates(value: string) {
+  if (!value.trim()) return { startDate: null, finishDate: null, dateError: false };
+  const parts = value.trim().split('-').map(part => part.trim());
+  const dates = parts.map(part => {
+    const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(part);
+    if (!match) return null;
+    const [, year, month, day] = match;
+    const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
+    const iso = `${year}-${month}-${day}`;
+    return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+  });
+  if (dates.length > 2 || dates.some(date => !date) || (dates.length === 2 && dates[0]! > dates[1]!))
+    return { startDate: null, finishDate: null, dateError: true };
+  return { startDate: dates.length === 2 ? dates[0] : null, finishDate: dates.at(-1)!, dateError: false };
+}
+
 export function parseStoryGraph(text: string): StoryGraphRow[] {
   const [header, ...records] = csvRecords(text);
   const columns = header?.map(field => field.trim().toLowerCase()) ?? [];
@@ -87,6 +103,7 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
   const titleColumn = columns.indexOf('title');
   const ratingColumn = columns.indexOf('star rating');
   const ownedColumn = columns.indexOf('owned?');
+  const datesColumn = columns.indexOf('dates read');
   if ([isbnColumn, formatColumn, statusColumn, ownedColumn].includes(-1)) {
     throw new Error('Choose a StoryGraph CSV with ISBN/UID, Format, Read Status, and Owned? columns.');
   }
@@ -100,6 +117,7 @@ export function parseStoryGraph(text: string): StoryGraphRow[] {
       status: fields[statusColumn].trim().toLowerCase(),
       owned: fields[ownedColumn].trim().toLowerCase(),
       rating: rating >= 1 && rating <= 5 && Number.isInteger(rating * 2) ? rating : null,
+      ...parseDates(fields[datesColumn] ?? ''),
     };
   });
 }
@@ -159,13 +177,14 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   const eligible = rows.flatMap((row, index) => {
     const canonical = isbn13(row.isbn);
     return !['audio', 'audiobook', 'audio book'].includes(row.format) && canonical &&
-      ['yes', 'no'].includes(row.owned) && (row.owned === 'yes' || row.status === 'read')
-      ? [{ index, isbn: canonical, isOwned: row.owned === 'yes', isRead: row.status === 'read', rating: row.rating }]
+      ['yes', 'no'].includes(row.owned) && (row.owned === 'yes' || row.status === 'read') && (row.status !== 'read' || !row.dateError)
+      ? [{ index, isbn: canonical, isOwned: row.owned === 'yes', isRead: row.status === 'read', rating: row.rating,
+        startDate: row.status === 'read' ? row.startDate : null, finishDate: row.status === 'read' ? row.finishDate : null }]
       : [];
   });
   signal.throwIfAborted();
   const bulk = eligible.length ? await trackRequests([])(`Bulk import (eligible rows: ${eligible.length})`,
-    status => api.bulkImportBooks(eligible.map(({ isbn, isOwned, isRead, rating }) => ({ isbn, isOwned, isRead, rating })), signal, status),
+    status => api.bulkImportBooks(eligible.map(({ isbn, isOwned, isRead, rating, startDate, finishDate }) => ({ isbn, isOwned, isRead, rating, startDate, finishDate })), signal, status),
     data => `Row results returned: ${data.results.length}.`) : { results: [] };
   signal.throwIfAborted();
   if (bulk.results.length !== eligible.length) throw new Error('The bulk import returned an unexpected number of results.');
@@ -175,6 +194,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (['audio', 'audiobook', 'audio book'].includes(row.format)) return 'audio';
     if (!['yes', 'no'].includes(row.owned)) throw new Error('Owned? must be Yes or No.');
     if (row.owned === 'no' && row.status !== 'read') return 'notOwned';
+    if (row.status === 'read' && row.dateError) throw new Error('Dates Read must contain a valid date or chronological date range.');
     const canonical = isbn13(row.isbn);
     if (!canonical) return 'invalidIsbn';
     const local = bulkByRow.get(index);
@@ -206,7 +226,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     handledEditions.add(edition.editionId);
     if (existing) return 'existing';
     if (row.status !== 'read') return 'added';
-    try { await track('Mark as read', status => api.markBookAsRead(workId, edition.editionId, { state: 'Read', rating: row.rating }, signal, status)); }
+    try { await track('Mark as read', status => api.markBookAsRead(workId, edition.editionId, { state: 'Read', rating: row.rating, startDate: row.startDate, finishDate: row.finishDate }, signal, status)); }
     catch (error) {
       if (row.owned === 'yes') return 'readFailed';
       handledIsbns.delete(canonical);

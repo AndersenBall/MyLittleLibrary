@@ -16,6 +16,8 @@ public sealed class BulkImportRow
     public required bool IsOwned { get; init; }
     public bool IsRead { get; init; }
     public decimal? Rating { get; init; }
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? FinishDate { get; init; }
 }
 
 public sealed class BulkImportResponse
@@ -102,6 +104,11 @@ public static class BulkImportHandler
                 results[index] = Failed("Choose a rating from 1 to 5 stars in half-star increments.");
                 continue;
             }
+            if (row.IsRead && row.StartDate > (row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)))
+            {
+                results[index] = Failed("The finish date cannot be before the start date.");
+                continue;
+            }
 
             if (!candidatesByIsbn.TryGetValue(isbn, out var candidates))
             {
@@ -153,7 +160,8 @@ public static class BulkImportHandler
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
                     Rating = row.Rating,
-                    FinishDate = DateOnly.FromDateTime(now.UtcDateTime)
+                    StartDate = row.StartDate,
+                    FinishDate = row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 pendingWrites.Add(index);
@@ -177,7 +185,8 @@ public static class BulkImportHandler
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
                     Rating = row.Rating,
-                    FinishDate = DateOnly.FromDateTime(now.UtcDateTime)
+                    StartDate = row.StartDate,
+                    FinishDate = row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 results[index] = new() { Status = "markedRead" };
