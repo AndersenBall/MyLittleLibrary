@@ -705,7 +705,8 @@
         "required": [
           "isbn",
           "isOwned",
-          "isRead"
+          "isRead",
+          "state"
         ],
         "type": "object",
         "properties": {
@@ -717,6 +718,9 @@
           },
           "isRead": {
             "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReadingState"
           },
           "rating": {
             "type": "number",

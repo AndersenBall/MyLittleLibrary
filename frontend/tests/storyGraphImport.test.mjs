@@ -64,7 +64,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
         status(503);
         throw { title: 'Open Library is temporarily unavailable.' };
       }
-      assert.deepEqual(review, { state: 'Read', rating: id === 'edition-9780140328721' ? 3.5 : null, startDate: null, finishDate: null });
+      assert.deepEqual(review, { state: id === 'edition-9780307474278' ? 'ToBeRead' : 'Read', rating: id === 'edition-9780140328721' ? 3.5 : null, startDate: null, finishDate: null });
     },
   };
 
@@ -83,7 +83,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
   assert.deepEqual(calls, [
     'search:9780140328721', 'add:edition-9780140328721', 'read:edition-9780140328721',
     'search:9780439064873', 'search:9780544003415', 'search:9780307474278', 'page:0', 'page:25',
-    'add:edition-9780307474278', 'search:9780451524935', 'add:edition-9780451524935', 'read:edition-9780451524935',
+    'add:edition-9780307474278', 'read:edition-9780307474278', 'search:9780451524935', 'add:edition-9780451524935', 'read:edition-9780451524935',
     'search:9780141439518', 'add:edition-9780141439518', 'read:edition-9780141439518',
     'search:9780140449136', 'add:edition-9780140449136',
     'search:9780679783268', 'add:edition-9780679783268', 'read:edition-9780679783268',
@@ -156,9 +156,9 @@ test('bulk imports eligible rows once and searches only misses', async () => {
     bulkImportBooks: async (batch, signal) => {
       assert.equal(signal.aborted, false);
       assert.deepEqual(batch, [
-        { isbn: rows[0].isbn, isOwned: true, isRead: true, rating: 3.5, startDate: null, finishDate: null },
-        { isbn: rows[6].isbn, isOwned: true, isRead: true, rating: 5, startDate: null, finishDate: null },
-        { isbn: rows[7].isbn, isOwned: true, isRead: true, rating: 1, startDate: null, finishDate: null },
+        { isbn: rows[0].isbn, isOwned: true, isRead: true, state: 'Read', rating: 3.5, startDate: null, finishDate: null },
+        { isbn: rows[6].isbn, isOwned: true, isRead: true, state: 'Read', rating: 5, startDate: null, finishDate: null },
+        { isbn: rows[7].isbn, isOwned: true, isRead: true, state: 'Read', rating: 1, startDate: null, finishDate: null },
       ]);
       calls.push('bulk');
       return { results: [{ status: 'markedRead' }, { status: 'existing' }, { status: 'needsLookup' }] };
@@ -216,15 +216,15 @@ test('honors ownership for bulk hits and sequential catalog misses', async () =>
   const calls = [];
   const results = await run(rows, {
     bulkImportBooks: async batch => {
-      assert.deepEqual(batch.map(row => [row.isOwned, row.isRead]), [[false, true], [false, true], [true, false]]);
-      return { results: [{ status: 'readOnly' }, { status: 'needsLookup' }, { status: 'added' }] };
+      assert.deepEqual(batch.map(row => [row.isOwned, row.isRead, row.state]), [[false, true, 'Read'], [false, false, 'ToBeRead'], [false, true, 'Read'], [true, false, 'ToBeRead']]);
+      return { results: [{ status: 'readOnly' }, { status: 'readOnly' }, { status: 'needsLookup' }, { status: 'added' }] };
     },
     searchCatalog: async isbn => { calls.push('search'); return work([edition(isbn)]); },
     getCatalogEditions: never,
     addLibraryBook: never,
     markBookAsRead: async (_work, _id, review) => { calls.push('read'); assert.equal(review.rating, 1); },
   });
-  assert.deepEqual(results.map(result => result.status), ['readOnly', 'notOwned', 'readOnly', 'added', 'failed']);
+  assert.deepEqual(results.map(result => result.status), ['readOnly', 'readOnly', 'readOnly', 'added', 'failed']);
   assert.match(results[4].message, /Owned\?/);
   assert.deepEqual(calls, ['search', 'read']);
 });
@@ -266,11 +266,43 @@ test('parses the original export and filters it without real catalog requests or
   assert.equal(results.length, 777);
   assert.equal(results.filter(result => result.status === 'audio').length, 163);
   assert.ok(results.some(result => result.status === 'readOnly'));
-  assert.ok(results.some(result => result.status === 'notOwned'));
-  assert.equal(ratings.length, results.filter(result => result.status === 'markedRead' || result.status === 'readOnly').length);
+  assert.ok(!results.some(result => result.status === 'notOwned'));
+  assert.equal(ratings.length, results.filter(result => ['added', 'markedRead', 'readOnly'].includes(result.status)).length);
   assert.ok(queries.size > 0);
 });
 
+
+test('maps every StoryGraph reading status, including paused, to the bulk state contract', async () => {
+  const rows = parseStoryGraph(`Title,ISBN/UID,Format,Read Status,Owned?,Star Rating\nRead,9780140328721,paperback,read,Yes,4\nDNF,9780439064873,paperback,did-not-finish,Yes,3\nCurrent,9780451524935,paperback,currently-reading,Yes,\nPaused,9780141439518,paperback,paused,Yes,\nTo read,9780679783268,paperback,to-read,Yes,`);
+  let payload;
+  const results = [];
+  await importStoryGraph(rows, {
+    bulkImportBooks: async batch => { payload = batch; return { results: batch.map(() => ({ status: 'added' })) }; },
+    searchCatalog: never, getCatalogEditions: never, addLibraryBook: never, markBookAsRead: never,
+  }, new AbortController().signal, result => results.push(result));
+  assert.deepEqual(payload.map(({ state, isRead, rating, startDate, finishDate }) => ({ state, isRead, rating, startDate, finishDate })), [
+    { state: 'Read', isRead: true, rating: 4, startDate: null, finishDate: null },
+    { state: 'DidNotFinish', isRead: false, rating: 3, startDate: null, finishDate: null },
+    { state: 'CurrentlyReading', isRead: false, rating: null, startDate: null, finishDate: null },
+    { state: 'CurrentlyReading', isRead: false, rating: null, startDate: null, finishDate: null },
+    { state: 'ToBeRead', isRead: false, rating: null, startDate: null, finishDate: null },
+  ]);
+  assert.deepEqual(results.map(result => result.status), ['added', 'added', 'added', 'added', 'added']);
+});
+
+test('maps every StoryGraph reading status through catalog fallback without adding unowned rows', async () => {
+  const source = parseStoryGraph(`Title,ISBN/UID,Format,Read Status,Owned?\nRead,9780140328721,paperback,read,No\nDNF,9780439064873,paperback,did-not-finish,No\nCurrent,9780451524935,paperback,currently-reading,No\nPaused,9780141439518,paperback,paused,Yes\nTo read,9780679783268,paperback,to-read,No`);
+  const calls = [];
+  const results = await run(source, {
+    searchCatalog: async isbn => { calls.push(`search:${isbn}`); return work([edition(isbn)]); },
+    getCatalogEditions: never,
+    addLibraryBook: async () => calls.push('add'),
+    markBookAsRead: async (_work, _edition, review) => { calls.push(`state:${review.state}`); },
+  });
+  assert.deepEqual(results.map(result => result.status), ['readOnly', 'readOnly', 'readOnly', 'added', 'readOnly']);
+  assert.equal(calls.filter(call => call === 'add').length, 1);
+  assert.deepEqual(calls.filter(call => call.startsWith('state:')), ['state:Read', 'state:DidNotFinish', 'state:CurrentlyReading', 'state:CurrentlyReading', 'state:ToBeRead']);
+});
 
 test('imports single dates and ranges through bulk and catalog fallback; rejects invalid dates', async () => {
   const csv = `Title,ISBN/UID,Format,Read Status,Owned?,Dates Read

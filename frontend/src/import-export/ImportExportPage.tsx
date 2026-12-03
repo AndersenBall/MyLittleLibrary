@@ -66,7 +66,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     <div className="page-heading compact"><div><p className="eyebrow">Move your books</p><h1>Import / Export</h1><p className="lede">Bring your books from StoryGraph into My Little Library.</p></div></div>
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
-      <p>Books marked Owned in StoryGraph are added to My Library. Finished books also go to Reading History as Read, including those you don’t own.</p>
+      <p>Books marked Owned in StoryGraph are added to My Library. Every supported reading status is preserved in Reading History, including books you don’t own; unowned rows are never added to My Library.</p>
       <p>Audiobooks, rows without a valid ISBN, and editions already in your library or reading history are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {

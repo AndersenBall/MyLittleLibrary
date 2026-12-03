@@ -37,6 +37,7 @@ export type BulkImportRow = {
     isbn: string;
     isOwned: boolean;
     isRead: boolean;
+    state: ReadingState;
     rating?: number | null;
     startDate?: string | null;
     finishDate?: string | null;

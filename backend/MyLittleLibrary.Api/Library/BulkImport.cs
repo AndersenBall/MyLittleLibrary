@@ -15,6 +15,9 @@ public sealed class BulkImportRow
     public required string Isbn { get; init; }
     public required bool IsOwned { get; init; }
     public bool IsRead { get; init; }
+    // Required on the wire. Null is reserved for legacy no-history rows;
+    // new StoryGraph imports always send the mapped state.
+    public required ReadingState? State { get; init; }
     public decimal? Rating { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? FinishDate { get; init; }
@@ -104,7 +107,18 @@ public static class BulkImportHandler
                 results[index] = Failed("Choose a rating from 1 to 5 stars in half-star increments.");
                 continue;
             }
-            if (row.IsRead && row.StartDate > (row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)))
+            var state = row.State ?? (row.IsRead ? ReadingState.Read : (ReadingState?)null);
+            if (state is ReadingState.ToBeRead && (row.StartDate is not null || row.FinishDate is not null || row.Rating is not null))
+            {
+                results[index] = Failed("To Be Read entries cannot have review metadata.");
+                continue;
+            }
+            if (state is ReadingState.CurrentlyReading && (row.FinishDate is not null || row.Rating is not null))
+            {
+                results[index] = Failed("Currently Reading entries cannot have a rating or finish date.");
+                continue;
+            }
+            if ((state is ReadingState.DidNotFinish or ReadingState.Read) && row.StartDate > (row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)))
             {
                 results[index] = Failed("The finish date cannot be before the start date.");
                 continue;
@@ -148,7 +162,7 @@ public static class BulkImportHandler
 
             if (!row.IsOwned)
             {
-                if (!row.IsRead)
+                if (state is null)
                 {
                     results[index] = new() { Status = "notOwned" };
                     continue;
@@ -159,9 +173,12 @@ public static class BulkImportHandler
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
+                    State = state ?? ReadingState.Read,
                     Rating = row.Rating,
                     StartDate = row.StartDate,
-                    FinishDate = row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
+                    FinishDate = state is ReadingState.Read or ReadingState.DidNotFinish
+                        ? row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
+                        : row.FinishDate
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
                 pendingWrites.Add(index);
@@ -177,19 +194,22 @@ public static class BulkImportHandler
             }, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
             pendingLibraryEntries.Add(editionId);
 
-            if (row.IsRead)
+            if (state is not null)
             {
                 await session.StoreAsync(new ReadingHistoryEntry
                 {
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
+                    State = state.Value,
                     Rating = row.Rating,
                     StartDate = row.StartDate,
-                    FinishDate = row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
+                    FinishDate = state is ReadingState.Read or ReadingState.DidNotFinish
+                        ? row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
+                        : row.FinishDate
                 }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
                 pendingReadEntries.Add(editionId);
-                results[index] = new() { Status = "markedRead" };
+                results[index] = new() { Status = state == ReadingState.Read ? "markedRead" : "added" };
             }
             else
             {
