@@ -63,7 +63,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
       <p>Books marked Owned in StoryGraph are added to My Library. Every supported reading status is preserved in Reading History, including books you don’t own; unowned rows are never added to My Library.</p>
-      <p>Audiobooks, rows without a valid ISBN, and editions already in your library or reading history are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
+      <p>Books and audiobooks are matched by ISBN against stored editions or Open Library. Rows without a valid ISBN and editions already in your library or reading history are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
         setFile(event.target.files?.[0] ?? null); setTotal(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');
@@ -79,7 +79,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
       {complete && <>
         <p role="status">Import complete: {counts.library} added to the library, {counts.history} saved to Reading History, {counts.failed ?? 0} could not be imported.</p>
         {!!counts.partial && <p>Added to My Library but could not save reading status: {counts.partial}.</p>}
-        <p>Skipped: {counts.audio ?? 0} audiobooks, {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.existing ?? 0} already in your lists or duplicated.</p>
+        <p>Skipped: {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.existing ?? 0} already in your lists or duplicated.</p>
       </>}
     </div>}
     {total > 0 && <section className="stats-panel import-form import-activity" aria-labelledby="import-activity-heading">

@@ -77,6 +77,12 @@ public sealed class BulkImportTests
         Assert.Null(body.Results[7].Message);
         Assert.Empty(api.Catalog.Requests);
 
+        using (var history = await api.Client.GetAsync(ReadPath, Ct))
+        {
+            var books = await ReadAsync<ReadGalleryBook[]>(history, HttpStatusCode.OK);
+            Assert.Equal(EditionFormat.Audiobook, Assert.Single(books, book => book.EditionId == "OL200001M").Format);
+        }
+
         var ownerKey = await OwnerKeyAsync(api);
         using (var session = api.Store.OpenAsyncSession())
         {
@@ -454,7 +460,7 @@ public sealed class BulkImportTests
         }, string.Empty, LibraryBook.DocumentId("OL20002W"), Ct);
         await session.StoreAsync(new LibraryEdition
         {
-            EditionId = "OL200001M", WorkId = "OL20000W", Title = "ISBN-10 edition", Publishers = [], Format = EditionFormat.Print,
+            EditionId = "OL200001M", WorkId = "OL20000W", Title = "ISBN-10 edition", Publishers = [], Format = EditionFormat.Audiobook,
             Isbn10 = ["1000000001"], Isbn13 = []
         }, string.Empty, LibraryEdition.DocumentId("OL200001M"), Ct);
         await session.StoreAsync(new LibraryEdition
