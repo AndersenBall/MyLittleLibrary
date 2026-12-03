@@ -289,6 +289,9 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request"
+          },
           "415": {
             "description": "Unsupported Media Type"
           }
@@ -705,7 +708,6 @@
         "required": [
           "isbn",
           "isOwned",
-          "isRead",
           "state"
         ],
         "type": "object",
@@ -714,9 +716,6 @@
             "type": "string"
           },
           "isOwned": {
-            "type": "boolean"
-          },
-          "isRead": {
             "type": "boolean"
           },
           "state": {

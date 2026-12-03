@@ -36,7 +36,6 @@ export type BulkImportResult = {
 export type BulkImportRow = {
     isbn: string;
     isOwned: boolean;
-    isRead: boolean;
     state: ReadingState;
     rating?: number | null;
     startDate?: string | null;
@@ -345,6 +344,10 @@ export type BulkImportLibraryBooksData = {
 };
 
 export type BulkImportLibraryBooksErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
     /**
      * Unsupported Media Type
      */

@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Raven.Client.Documents;
-using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 
 public sealed class BulkImportRequest
@@ -14,10 +13,7 @@ public sealed class BulkImportRow
 {
     public required string Isbn { get; init; }
     public required bool IsOwned { get; init; }
-    public bool IsRead { get; init; }
-    // Required on the wire. Null is reserved for legacy no-history rows;
-    // new StoryGraph imports always send the mapped state.
-    public required ReadingState? State { get; init; }
+    public required ReadingState State { get; init; }
     public decimal? Rating { get; init; }
     public DateOnly? StartDate { get; init; }
     public DateOnly? FinishDate { get; init; }
@@ -39,14 +35,14 @@ public sealed class BulkImportResult
 public static class BulkImportHandler
 {
     public static async Task<Ok<BulkImportResponse>> Import(
-        BulkImportRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+        BulkImportRequest input, ClaimsPrincipal user, IDocumentStore store, ILogger<BulkImportRequest> logger, CancellationToken ct)
     {
         var rows = input.Rows ?? [];
         var results = new BulkImportResult[rows.Length];
         var ownerKey = LibraryAuthentication.OwnerKey(user);
 
         using var session = store.OpenAsyncSession();
-        var requestedIsbns = rows.Select(row => Isbn13(row.Isbn)).OfType<string>().Distinct().ToArray();
+        var requestedIsbns = rows.Select(row => Isbn13(row?.Isbn)).OfType<string>().Distinct().ToArray();
         var isbn10s = requestedIsbns.Where(isbn => isbn.StartsWith("978", StringComparison.Ordinal))
             .Select(Isbn10).ToArray();
         var editions = requestedIsbns.Length == 0 ? [] : await session.Advanced.AsyncDocumentQuery<LibraryEdition>()
@@ -88,39 +84,23 @@ public static class BulkImportHandler
             ? new Dictionary<string, ReadingHistoryEntry>(StringComparer.Ordinal)
             : await session.LoadAsync<ReadingHistoryEntry>(ownerEditionIds.Select(editionId => ReadingHistoryEntry.DocumentId(ownerKey, editionId)), ct);
 
-        var pendingWrites = new List<int>();
-        var pendingLibraryEntries = new HashSet<string>(StringComparer.Ordinal);
-        var pendingReadEntries = new HashSet<string>(StringComparer.Ordinal);
+        var savedEditions = new HashSet<string>(StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow;
 
         for (var index = 0; index < rows.Length; index++)
         {
+            ct.ThrowIfCancellationRequested();
             var row = rows[index];
-            var isbn = Isbn13(row.Isbn);
-            if (isbn is null)
+            var isbn = Isbn13(row?.Isbn);
+            if (row is null || isbn is null)
             {
                 results[index] = Failed("A valid ISBN-13 is required.");
                 continue;
             }
-            if (!IsValidRating(row.Rating))
+            var finishDate = ReadingHistoryHandler.FinishDateOnCreate(row.State, row.FinishDate);
+            if (ReadingHistoryHandler.ValidateState(row.State, row.Rating, null, row.StartDate, finishDate) is { } error)
             {
-                results[index] = Failed("Choose a rating from 1 to 5 stars in half-star increments.");
-                continue;
-            }
-            var state = row.State ?? (row.IsRead ? ReadingState.Read : (ReadingState?)null);
-            if (state is ReadingState.ToBeRead && (row.StartDate is not null || row.FinishDate is not null || row.Rating is not null))
-            {
-                results[index] = Failed("To Be Read entries cannot have review metadata.");
-                continue;
-            }
-            if (state is ReadingState.CurrentlyReading && (row.FinishDate is not null || row.Rating is not null))
-            {
-                results[index] = Failed("Currently Reading entries cannot have a rating or finish date.");
-                continue;
-            }
-            if ((state is ReadingState.DidNotFinish or ReadingState.Read) && row.StartDate > (row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)))
-            {
-                results[index] = Failed("The finish date cannot be before the start date.");
+                results[index] = Failed(error);
                 continue;
             }
 
@@ -147,94 +127,56 @@ public static class BulkImportHandler
             }
 
             var editionId = match.Edition.EditionId;
-            var hasLibraryEntry = libraryEntries.GetValueOrDefault(LibraryEntry.DocumentId(ownerKey, editionId)) is not null;
-            var hasReadEntry = readEntries.GetValueOrDefault(ReadingHistoryEntry.DocumentId(ownerKey, editionId)) is not null;
-            var hasPendingLibraryEntry = pendingLibraryEntries.Contains(editionId);
-            var hasPendingReadEntry = pendingReadEntries.Contains(editionId);
-            if (hasLibraryEntry || hasReadEntry || hasPendingLibraryEntry || hasPendingReadEntry)
+            var libraryId = LibraryEntry.DocumentId(ownerKey, editionId);
+            var historyId = ReadingHistoryEntry.DocumentId(ownerKey, editionId);
+            if (savedEditions.Contains(editionId) || libraryEntries.GetValueOrDefault(libraryId) is not null ||
+                readEntries.GetValueOrDefault(historyId) is not null)
             {
-                // A duplicate that depends on this request's pending write must be
-                // reported as failed if the batch's create-only save conflicts.
-                if (hasPendingLibraryEntry || hasPendingReadEntry) pendingWrites.Add(index);
-                results[index] = Existing();
+                results[index] = new() { Status = "existing" };
                 continue;
             }
 
-            if (!row.IsOwned)
+            try
             {
-                if (state is null)
-                {
-                    results[index] = new() { Status = "notOwned" };
-                    continue;
-                }
+                // One transaction per book. Empty change vectors make both writes create-only.
+                using var writeSession = store.OpenAsyncSession();
+                if (row.IsOwned)
+                    await writeSession.StoreAsync(new LibraryEntry
+                    {
+                        OwnerKey = ownerKey,
+                        EditionId = LibraryEdition.DocumentId(editionId),
+                        AddedAt = now
+                    }, string.Empty, libraryId, ct);
 
-                await session.StoreAsync(new ReadingHistoryEntry
+                await writeSession.StoreAsync(new ReadingHistoryEntry
                 {
                     OwnerKey = ownerKey,
                     WorkId = match.Edition.WorkId,
                     EditionId = editionId,
-                    State = state ?? ReadingState.Read,
+                    State = row.State,
                     Rating = row.Rating,
                     StartDate = row.StartDate,
-                    FinishDate = state is ReadingState.Read or ReadingState.DidNotFinish
-                        ? row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
-                        : row.FinishDate
-                }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
-                pendingReadEntries.Add(editionId);
-                pendingWrites.Add(index);
-                results[index] = new() { Status = "readOnly" };
-                continue;
+                    FinishDate = finishDate
+                }, string.Empty, historyId, ct);
+                await writeSession.SaveChangesAsync(ct);
+                savedEditions.Add(editionId);
+                results[index] = new() { Status = row.IsOwned ? "libraryAndHistory" : "historyOnly" };
             }
-
-            await session.StoreAsync(new LibraryEntry
+            catch (ConcurrencyException)
             {
-                OwnerKey = ownerKey,
-                EditionId = LibraryEdition.DocumentId(editionId),
-                AddedAt = now
-            }, string.Empty, LibraryEntry.DocumentId(ownerKey, editionId), ct);
-            pendingLibraryEntries.Add(editionId);
-
-            if (state is not null)
-            {
-                await session.StoreAsync(new ReadingHistoryEntry
-                {
-                    OwnerKey = ownerKey,
-                    WorkId = match.Edition.WorkId,
-                    EditionId = editionId,
-                    State = state.Value,
-                    Rating = row.Rating,
-                    StartDate = row.StartDate,
-                    FinishDate = state is ReadingState.Read or ReadingState.DidNotFinish
-                        ? row.FinishDate ?? DateOnly.FromDateTime(now.UtcDateTime)
-                        : row.FinishDate
-                }, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, editionId), ct);
-                pendingReadEntries.Add(editionId);
-                results[index] = new() { Status = state == ReadingState.Read ? "markedRead" : "added" };
+                results[index] = Failed("The library changed while this book was being imported.");
             }
-            else
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is (RavenException or HttpRequestException or TimeoutException))
             {
-                results[index] = new() { Status = "added" };
+                logger.LogWarning(ex, "Could not save bulk import row for edition {EditionId}", editionId);
+                results[index] = Failed("Could not save this book to your lists.");
             }
-            pendingWrites.Add(index);
-        }
-
-        try
-        {
-            await session.SaveChangesAsync(ct);
-        }
-        catch (ConcurrencyException)
-        {
-            foreach (var index in pendingWrites)
-                results[index] = Failed("The library changed while this import was running.");
         }
 
         return TypedResults.Ok(new BulkImportResponse { Results = results });
     }
 
-    private static BulkImportResult Existing() => new() { Status = "existing" };
     private static BulkImportResult Failed(string message) => new() { Status = "failed", Message = message };
-
-    private static bool IsValidRating(decimal? rating) => rating is null || rating is >= 1 and <= 5 && rating % 0.5m == 0;
 
     private static string? Isbn13(string? value)
     {

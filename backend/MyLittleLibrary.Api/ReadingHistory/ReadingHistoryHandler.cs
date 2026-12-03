@@ -30,8 +30,9 @@ public static class ReadingHistoryHandler
         MarkBookAsReadRequest input, ClaimsPrincipal user, IDocumentStore store, OpenLibraryClient catalog, ILogger<LibraryBook> logger, CancellationToken ct)
     {
         var reviewComment = input.ReviewComment?.Trim();
-        var finishDate = input.FinishDate ?? (AllowsReview(input.State) ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly?)null);
-        if (ValidateState(input.State, input.Rating, reviewComment, input.StartDate, finishDate) is { } error) return error;
+        var finishDate = FinishDateOnCreate(input.State, input.FinishDate);
+        if (ValidateState(input.State, input.Rating, reviewComment, input.StartDate, finishDate) is { } error)
+            return TypedResults.Problem(detail: error, statusCode: 400);
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
@@ -76,7 +77,7 @@ public static class ReadingHistoryHandler
         var error = state is { } newState
             ? ValidateState(newState, input.Rating, reviewComment, input.StartDate, input.FinishDate)
             : ValidateReview(input.Rating, reviewComment, input.StartDate, input.FinishDate);
-        if (error is not null) return error;
+        if (error is not null) return TypedResults.Problem(detail: error, statusCode: 400);
 
         using var session = store.OpenAsyncSession();
         session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
@@ -101,23 +102,26 @@ public static class ReadingHistoryHandler
 
     private static bool AllowsReview(ReadingState state) => state is ReadingState.Read or ReadingState.DidNotFinish;
 
-    private static ProblemHttpResult? ValidateState(ReadingState state, decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
+    internal static DateOnly? FinishDateOnCreate(ReadingState state, DateOnly? finishDate) =>
+        finishDate ?? (AllowsReview(state) ? DateOnly.FromDateTime(DateTime.UtcNow) : null);
+
+    internal static string? ValidateState(ReadingState state, decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
     {
         if (!AllowsReview(state) && (rating is not null || !string.IsNullOrEmpty(reviewComment) || finishDate is not null))
-            return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can have a rating, review, or finish date.", statusCode: 400);
+            return "Only Read and Did Not Finish entries can have a rating, review, or finish date.";
         if (state == ReadingState.ToBeRead && startDate is not null)
-            return TypedResults.Problem(detail: "To Be Read entries cannot have a start date.", statusCode: 400);
+            return "To Be Read entries cannot have a start date.";
         return ValidateReview(rating, reviewComment, startDate, finishDate);
     }
 
-    private static ProblemHttpResult? ValidateReview(decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
+    private static string? ValidateReview(decimal? rating, string? reviewComment, DateOnly? startDate, DateOnly? finishDate)
     {
         if (rating is { } stars && (stars is < 1 or > 5 || stars % 0.5m != 0))
-            return TypedResults.Problem(detail: "Choose a rating from 1 to 5 stars in half-star increments.", statusCode: 400);
+            return "Choose a rating from 1 to 5 stars in half-star increments.";
         if (reviewComment?.Length > 2000)
-            return TypedResults.Problem(detail: "Keep your review comment to 2,000 characters or fewer.", statusCode: 400);
+            return "Keep your review comment to 2,000 characters or fewer.";
         if (startDate > finishDate)
-            return TypedResults.Problem(detail: "The finish date cannot be before the start date.", statusCode: 400);
+            return "The finish date cannot be before the start date.";
         return null;
     }
 }
