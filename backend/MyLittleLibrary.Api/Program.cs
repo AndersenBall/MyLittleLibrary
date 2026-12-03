@@ -68,6 +68,7 @@ library.MapPost("/books", LibraryHandler.AddBook)
 library.MapPost("/bulk-import", BulkImportHandler.Import)
     .WithName("bulkImportLibraryBooks")
     .Produces<BulkImportResponse>()
+    .Produces(StatusCodes.Status400BadRequest)
     .Produces(StatusCodes.Status415UnsupportedMediaType);
 library.MapDelete("/books/{editionId}", LibraryHandler.RemoveBook)
     .WithName("removeLibraryBook");

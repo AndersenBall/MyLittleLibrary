@@ -1,24 +1,44 @@
-import type { CatalogEdition, LibraryApi, StatusObserver } from '../api/api';
+import type { CatalogEdition, LibraryApi, ReadingHistoryInput, StatusObserver } from '../api/api';
 
 type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null; startDate: string | null; finishDate: string | null; dateError: boolean };
-type ImportStatus = 'added' | 'markedRead' | 'readOnly' | 'readFailed' | 'existing' | 'audio' | 'invalidIsbn' | 'notOwned' | 'failed';
+type ImportStatus = 'libraryAndHistory' | 'historyOnly' | 'partial' | 'existing' | 'audio' | 'invalidIsbn' | 'failed';
 type ImportBook = Pick<StoryGraphRow, 'title' | 'isbn'>;
 export type ImportResponse = { operation: string; httpStatus?: number; message: string; failed?: boolean };
 export type ImportProgress = { book?: ImportBook; pending?: string; responses: ImportResponse[] };
 export type ImportResult = ImportBook & { status: ImportStatus; message?: string; responses: ImportResponse[] };
 type TrackRequest = <T>(operation: string, send: (onStatus: StatusObserver) => Promise<T>, describe?: (data: T) => string) => Promise<T>;
 
+function readingState(status: string) {
+  if (status === 'read') return 'Read' as const;
+  if (status === 'did-not-finish') return 'DidNotFinish' as const;
+  if (status === 'currently-reading' || status === 'paused') return 'CurrentlyReading' as const;
+  if (status === 'to-read') return 'ToBeRead' as const;
+  return null;
+}
+
 export const importStatusLabels: Record<ImportStatus, string> = {
-  added: 'Added to My Library',
-  markedRead: 'Added to My Library and marked as read',
-  readOnly: 'Marked as read',
-  readFailed: 'Added to My Library, but could not mark as read',
+  libraryAndHistory: 'Added to My Library and Reading History',
+  historyOnly: 'Added to Reading History',
+  partial: 'Added to My Library, but could not save reading status',
   existing: 'Already in your lists or duplicated',
   audio: 'Skipped audiobook',
   invalidIsbn: 'Skipped missing or invalid ISBN',
-  notOwned: 'Skipped unowned, unfinished book',
   failed: 'Could not import',
 };
+
+type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
+
+export function countImportResults(results: ImportResult[]): ImportCounts {
+  const counts = results.reduce<Partial<Record<ImportStatus, number>>>((all, { status }) => {
+    all[status] = (all[status] ?? 0) + 1;
+    return all;
+  }, {});
+  return {
+    ...counts,
+    library: (counts.libraryAndHistory ?? 0) + (counts.partial ?? 0),
+    history: (counts.libraryAndHistory ?? 0) + (counts.historyOnly ?? 0),
+  };
+}
 
 function responseError(error: unknown, status?: number) {
   if (status === undefined) return 'No HTTP response received.';
@@ -148,6 +168,29 @@ async function findEdition(api: LibraryApi, query: string, canonical: string, si
   }
 }
 
+type EligibleRow = { canonical: string; isOwned: boolean; reading: ReadingHistoryInput };
+type PreparedRow = EligibleRow | { status: 'audio' | 'invalidIsbn' | 'failed'; message?: string };
+
+function prepareRow(row: StoryGraphRow): PreparedRow {
+  if (['audio', 'audiobook', 'audio book'].includes(row.format)) return { status: 'audio' };
+  if (!['yes', 'no'].includes(row.owned)) return { status: 'failed', message: 'Owned? must be Yes or No.' };
+  const state = readingState(row.status);
+  if (!state) return { status: 'failed', message: `Unsupported StoryGraph read status: ${row.status || '(missing)'}.` };
+  if (state !== 'ToBeRead' && row.dateError)
+    return { status: 'failed', message: 'Dates Read must contain a valid date or chronological date range.' };
+  const canonical = isbn13(row.isbn);
+  if (!canonical) return { status: 'invalidIsbn' };
+
+  const reading: ReadingHistoryInput = { state };
+  if (state !== 'ToBeRead' && row.startDate) reading.startDate = row.startDate;
+  if (state === 'Read' || state === 'DidNotFinish') {
+    if (row.rating !== null) reading.rating = row.rating;
+    // Leave an absent finish date out: Reading History applies its UTC default.
+    if (row.finishDate) reading.finishDate = row.finishDate;
+  }
+  return { canonical, isOwned: row.owned === 'yes', reading };
+}
+
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal,
   onResult: (result: ImportResult) => void, onProgress?: (progress: ImportProgress) => void) {
   const handledIsbns = new Set<string>();
@@ -174,29 +217,18 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     };
   }
 
-  const eligible = rows.flatMap((row, index) => {
-    const canonical = isbn13(row.isbn);
-    return !['audio', 'audiobook', 'audio book'].includes(row.format) && canonical &&
-      ['yes', 'no'].includes(row.owned) && (row.owned === 'yes' || row.status === 'read') && (row.status !== 'read' || !row.dateError)
-      ? [{ index, isbn: canonical, isOwned: row.owned === 'yes', isRead: row.status === 'read', rating: row.rating,
-        startDate: row.status === 'read' ? row.startDate : null, finishDate: row.status === 'read' ? row.finishDate : null }]
-      : [];
-  });
+  const prepared = rows.map(prepareRow);
+  const eligible = prepared.flatMap((row, index) => 'reading' in row ? [{ index, ...row }] : []);
   signal.throwIfAborted();
   const bulk = eligible.length ? await trackRequests([])(`Bulk import (eligible rows: ${eligible.length})`,
-    status => api.bulkImportBooks(eligible.map(({ isbn, isOwned, isRead, rating, startDate, finishDate }) => ({ isbn, isOwned, isRead, rating, startDate, finishDate })), signal, status),
+    status => api.bulkImportBooks(eligible.map(({ canonical, isOwned, reading }) => ({ isbn: canonical, isOwned, ...reading })), signal, status),
     data => `Row results returned: ${data.results.length}.`) : { results: [] };
   signal.throwIfAborted();
   if (bulk.results.length !== eligible.length) throw new Error('The bulk import returned an unexpected number of results.');
   const bulkByRow = new Map(eligible.map(({ index }, i) => [index, bulk.results[i]]));
 
-  async function importRow(row: StoryGraphRow, index: number, responses: ImportResponse[]): Promise<ImportStatus> {
-    if (['audio', 'audiobook', 'audio book'].includes(row.format)) return 'audio';
-    if (!['yes', 'no'].includes(row.owned)) throw new Error('Owned? must be Yes or No.');
-    if (row.owned === 'no' && row.status !== 'read') return 'notOwned';
-    if (row.status === 'read' && row.dateError) throw new Error('Dates Read must contain a valid date or chronological date range.');
-    const canonical = isbn13(row.isbn);
-    if (!canonical) return 'invalidIsbn';
+  async function importRow(row: StoryGraphRow, index: number, entry: EligibleRow, responses: ImportResponse[]): Promise<ImportStatus> {
+    const { canonical, isOwned, reading } = entry;
     const local = bulkByRow.get(index);
     if (!local) throw new Error('The bulk import omitted this row.');
     const operation = 'Bulk import row';
@@ -204,7 +236,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
       responses.push({ operation, message: local.message || 'Could not import this edition.', failed: true });
       return 'failed';
     }
-    if (local.status === 'added' || local.status === 'markedRead' || local.status === 'readOnly' || local.status === 'existing' || local.status === 'notOwned') {
+    if (local.status === 'libraryAndHistory' || local.status === 'historyOnly' || local.status === 'existing') {
       responses.push({ operation, message: local.message || importStatusLabels[local.status] });
       return local.status;
     }
@@ -218,22 +250,21 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (!match) throw new Error('No catalog edition matched this ISBN.');
     const { workId, edition } = match;
     const existing = edition.alreadyAdded || edition.readingState != null || handledEditions.has(edition.editionId);
-    if (!existing && row.owned === 'yes') {
-      await track('Add to My Library', status => api.addLibraryBook(workId, edition.editionId, signal, status));
+    let result: ImportStatus = 'existing';
+    if (!existing) {
+      if (isOwned) await track('Add to My Library', status => api.addLibraryBook(workId, edition.editionId, signal, status));
+      try {
+        await track('Save reading status', status => api.markBookAsRead(workId, edition.editionId, reading, signal, status));
+        result = isOwned ? 'libraryAndHistory' : 'historyOnly';
+      } catch (error) {
+        if (!isOwned) throw error;
+        result = 'partial';
+      }
     }
     signal.throwIfAborted();
     handledIsbns.add(canonical);
     handledEditions.add(edition.editionId);
-    if (existing) return 'existing';
-    if (row.status !== 'read') return 'added';
-    try { await track('Mark as read', status => api.markBookAsRead(workId, edition.editionId, { state: 'Read', rating: row.rating, startDate: row.startDate, finishDate: row.finishDate }, signal, status)); }
-    catch (error) {
-      if (row.owned === 'yes') return 'readFailed';
-      handledIsbns.delete(canonical);
-      handledEditions.delete(edition.editionId);
-      throw error;
-    }
-    return row.owned === 'yes' ? 'markedRead' : 'readOnly';
+    return result;
   }
 
   // Report bulk results and skipped rows before waiting for any catalog lookup.
@@ -246,7 +277,10 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
       const responses: ImportResponse[] = [];
       let result: ImportResult;
       try {
-        result = { title, isbn, responses, status: await importRow(row, index, responses) };
+        const entry = prepared[index];
+        result = 'reading' in entry
+          ? { title, isbn, responses, status: await importRow(row, index, entry, responses) }
+          : { title, isbn, responses, ...entry };
       } catch (error) {
         result = { title, isbn, responses, status: 'failed', message: responses.some(response => response.failed)
           ? undefined : error instanceof Error ? error.message : 'Catalog lookup failed.' };

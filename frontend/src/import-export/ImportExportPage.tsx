@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiMessage, type LibraryApi } from '../api/api';
-import { importStatusLabels, importStoryGraph, parseStoryGraph, type ImportProgress, type ImportResponse, type ImportResult } from './storyGraphImport';
+import { countImportResults, importStatusLabels, importStoryGraph, parseStoryGraph, type ImportProgress, type ImportResponse, type ImportResult } from './storyGraphImport';
 
 function bookName({ title, isbn }: Pick<ImportResult, 'title' | 'isbn'>) {
   return title ? (isbn ? `${title} (ISBN ${isbn})` : title) : isbn ? `ISBN ${isbn}` : 'Untitled row';
@@ -54,19 +54,15 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
   }
 
   const complete = !running && total > 0 && results.length === total;
-  const counts = results.reduce<Partial<Record<ImportResult['status'], number>>>((counts, { status }) => {
-    counts[status] = (counts[status] ?? 0) + 1;
-    return counts;
-  }, {});
-  const added = (counts.added ?? 0) + (counts.markedRead ?? 0) + (counts.readFailed ?? 0);
-  const issues = results.filter(({ status }) => status === 'failed' || status === 'readFailed');
+  const counts = countImportResults(results);
+  const issues = results.filter(({ status }) => status === 'failed' || status === 'partial');
   const visibleResults = errorsOnly ? issues : results;
 
   return <section className="page import-page">
     <div className="page-heading compact"><div><p className="eyebrow">Move your books</p><h1>Import / Export</h1><p className="lede">Bring your books from StoryGraph into My Little Library.</p></div></div>
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
-      <p>Books marked Owned in StoryGraph are added to My Library. Finished books also go to Reading History as Read, including those you don’t own.</p>
+      <p>Books marked Owned in StoryGraph are added to My Library. Every supported reading status is preserved in Reading History, including books you don’t own; unowned rows are never added to My Library.</p>
       <p>Audiobooks, rows without a valid ISBN, and editions already in your library or reading history are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
@@ -81,9 +77,9 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
       <progress id="storygraph-progress" value={results.length} max={total} />
       <p>{results.length} of {total} rows processed</p>
       {complete && <>
-        <p role="status">Import complete: {added} added to the library, {(counts.markedRead ?? 0) + (counts.readOnly ?? 0)} marked as read, {counts.failed ?? 0} could not be imported.</p>
-        {!!counts.readFailed && <p>Added to the library but could not mark as read: {counts.readFailed}.</p>}
-        <p>Skipped: {counts.audio ?? 0} audiobooks, {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.notOwned ?? 0} not owned and not finished, {counts.existing ?? 0} already in your lists or duplicated.</p>
+        <p role="status">Import complete: {counts.library} added to the library, {counts.history} saved to Reading History, {counts.failed ?? 0} could not be imported.</p>
+        {!!counts.partial && <p>Added to My Library but could not save reading status: {counts.partial}.</p>}
+        <p>Skipped: {counts.audio ?? 0} audiobooks, {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.existing ?? 0} already in your lists or duplicated.</p>
       </>}
     </div>}
     {total > 0 && <section className="stats-panel import-form import-activity" aria-labelledby="import-activity-heading">
