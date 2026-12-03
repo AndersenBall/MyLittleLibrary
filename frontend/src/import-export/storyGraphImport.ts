@@ -1,7 +1,7 @@
 import type { CatalogEdition, LibraryApi, ReadingHistoryInput, StatusObserver } from '../api/api';
 
 type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null; startDate: string | null; finishDate: string | null; dateError: boolean };
-type ImportStatus = 'libraryAndHistory' | 'historyOnly' | 'partial' | 'existing' | 'audio' | 'invalidIsbn' | 'failed';
+type ImportStatus = 'libraryAndHistory' | 'historyOnly' | 'partial' | 'existing' | 'invalidIsbn' | 'failed';
 type ImportBook = Pick<StoryGraphRow, 'title' | 'isbn'>;
 export type ImportResponse = { operation: string; httpStatus?: number; message: string; failed?: boolean };
 export type ImportProgress = { book?: ImportBook; pending?: string; responses: ImportResponse[] };
@@ -21,7 +21,6 @@ export const importStatusLabels: Record<ImportStatus, string> = {
   historyOnly: 'Added to Reading History',
   partial: 'Added to My Library, but could not save reading status',
   existing: 'Already in your lists or duplicated',
-  audio: 'Skipped audiobook',
   invalidIsbn: 'Skipped missing or invalid ISBN',
   failed: 'Could not import',
 };
@@ -169,10 +168,9 @@ async function findEdition(api: LibraryApi, query: string, canonical: string, si
 }
 
 type EligibleRow = { canonical: string; isOwned: boolean; reading: ReadingHistoryInput };
-type PreparedRow = EligibleRow | { status: 'audio' | 'invalidIsbn' | 'failed'; message?: string };
+type PreparedRow = EligibleRow | { status: 'invalidIsbn' | 'failed'; message?: string };
 
 function prepareRow(row: StoryGraphRow): PreparedRow {
-  if (['audio', 'audiobook', 'audio book'].includes(row.format)) return { status: 'audio' };
   if (!['yes', 'no'].includes(row.owned)) return { status: 'failed', message: 'Owned? must be Yes or No.' };
   const state = readingState(row.status);
   if (!state) return { status: 'failed', message: `Unsupported StoryGraph read status: ${row.status || '(missing)'}.` };

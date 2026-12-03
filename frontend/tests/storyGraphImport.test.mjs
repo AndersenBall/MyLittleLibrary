@@ -45,6 +45,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
   const api = {
     searchCatalog: async isbn => {
       calls.push(`search:${isbn}`);
+      if (isbn === '9780061120084') return work([edition(isbn, { format: 'Audiobook' })]);
       if (isbn === '9780544003415') return [];
       if (isbn === '9780307474278') return work([edition('9780061120084')]);
       if (isbn === '9780140328721') return work([edition(isbn, { isbn13: [], isbn10: ['0140328726'] })]);
@@ -76,7 +77,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
 
   const results = await run(parseStoryGraph(fixture), api);
   assert.deepEqual(results.map(result => result.status), [
-    'libraryAndHistory', 'existing', 'audio', 'invalidIsbn', 'invalidIsbn', 'invalidIsbn', 'existing',
+    'libraryAndHistory', 'existing', 'libraryAndHistory', 'invalidIsbn', 'invalidIsbn', 'invalidIsbn', 'existing',
     'failed', 'libraryAndHistory', 'libraryAndHistory', 'libraryAndHistory', 'failed', 'partial', 'existing',
   ]);
   assert.match(results[7].message, /No catalog edition matched/);
@@ -88,6 +89,7 @@ test('uses search and the same add and read operations, skips ineligible rows, a
   });
   assert.deepEqual(calls, [
     'search:9780140328721', 'add:edition-9780140328721', 'read:edition-9780140328721',
+    'search:9780061120084', 'add:edition-9780061120084', 'read:edition-9780061120084',
     'search:9780439064873', 'search:9780544003415', 'search:9780307474278', 'page:0', 'page:25',
     'add:edition-9780307474278', 'read:edition-9780307474278', 'search:9780451524935', 'add:edition-9780451524935', 'read:edition-9780451524935',
     'search:9780141439518', 'add:edition-9780141439518', 'read:edition-9780141439518',
@@ -163,18 +165,19 @@ test('bulk imports eligible rows once and searches only misses', async () => {
       assert.equal(signal.aborted, false);
       assert.deepEqual(batch, [
         { isbn: rows[0].isbn, isOwned: true, state: 'Read', rating: 3.5 },
+        { isbn: rows[2].isbn, isOwned: true, state: 'Read', rating: 5 },
         { isbn: rows[6].isbn, isOwned: true, state: 'Read', rating: 5 },
         { isbn: rows[7].isbn, isOwned: true, state: 'Read', rating: 1 },
       ]);
       calls.push('bulk');
-      return { results: [{ status: 'libraryAndHistory' }, { status: 'existing' }, { status: 'needsLookup' }] };
+      return { results: [{ status: 'libraryAndHistory' }, { status: 'libraryAndHistory' }, { status: 'existing' }, { status: 'needsLookup' }] };
     },
     searchCatalog: async isbn => { calls.push(`search:${isbn}`); return work([edition(isbn)]); },
     getCatalogEditions: never,
     addLibraryBook: async () => calls.push('add'),
     markBookAsRead: async () => calls.push('read'),
   });
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'audio', 'invalidIsbn', 'existing', 'libraryAndHistory']);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'existing', 'libraryAndHistory']);
   assert.deepEqual(calls, ['bulk', `search:${rows[7].isbn}`, 'add', 'read']);
 });
 
@@ -189,15 +192,15 @@ test('reports all completed bulk and skipped rows before waiting for a catalog m
   const importing = importStoryGraph([rows[7], rows[0], rows[2], rows[3], rows[6]], {
     bulkImportBooks: async (_rows, _signal, status) => {
       status(200);
-      return { results: [{ status: 'needsLookup' }, { status: 'libraryAndHistory' }, { status: 'failed', message: 'More than one stored edition matched this ISBN.' }] };
+      return { results: [{ status: 'needsLookup' }, { status: 'libraryAndHistory' }, { status: 'libraryAndHistory' }, { status: 'failed', message: 'More than one stored edition matched this ISBN.' }] };
     },
     searchCatalog: async (_isbn, _signal, status) => { searchStarted(); await waitForSearch; status(200); return []; },
     getCatalogEditions: never, addLibraryBook: never, markBookAsRead: never,
   }, new AbortController().signal, result => results.push(result), update => progress.push(update));
   await started;
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'audio', 'invalidIsbn', 'failed']);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'failed']);
   assert.equal(results[3].responses[0].message, 'More than one stored edition matched this ISBN.');
-  assert.equal(progress[0].pending, 'Bulk import (eligible rows: 3)');
+  assert.equal(progress[0].pending, 'Bulk import (eligible rows: 4)');
   assert.equal(progress[1].responses[0].httpStatus, 200);
   const pending = progress.at(-1);
   assert.equal(pending.book.title, rows[7].title);
@@ -205,7 +208,7 @@ test('reports all completed bulk and skipped rows before waiting for a catalog m
   assert.equal(pending.responses.length, 1);
   release();
   await importing;
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'audio', 'invalidIsbn', 'failed', 'failed']);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'failed', 'failed']);
   assert.equal(pending.responses.length, 1);
   assert.deepEqual(results.at(-1).responses.at(-1), { operation: 'Catalog search', httpStatus: 200, message: 'Works returned: 0.' });
 });
@@ -270,7 +273,10 @@ test('parses the original export and filters it without real catalog requests or
     markBookAsRead: async (_workId, _editionId, { rating }) => { ratings.push(rating); },
   });
   assert.equal(results.length, 777);
-  assert.equal(results.filter(result => result.status === 'audio').length, 163);
+  const audioRows = rows.filter(row => row.format === 'audio');
+  const audioResults = results.filter(result => audioRows.some(row => row.title === result.title && row.isbn === result.isbn));
+  assert.ok(audioResults.some(result => ['libraryAndHistory', 'historyOnly'].includes(result.status)));
+  assert.ok(audioResults.some(result => result.status === 'invalidIsbn'));
   assert.ok(results.some(result => result.status === 'historyOnly'));
   assert.equal(ratings.length, results.filter(result => ['libraryAndHistory', 'historyOnly'].includes(result.status)).length);
   assert.ok(queries.size > 0);
