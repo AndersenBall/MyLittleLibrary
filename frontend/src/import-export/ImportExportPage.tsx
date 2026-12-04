@@ -65,7 +65,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     <form className="stats-panel import-form" onSubmit={start}>
       <h2>Import from StoryGraph</h2>
       <p>Books marked Owned in StoryGraph are added to My Library. Every supported reading status is preserved in Reading History, including books you don’t own; unowned rows are never added to My Library.</p>
-      <p>We match books and audiobooks by ISBN first. If that doesn’t identify one work, we try the exact title and a matching author. Unresolved rows are listed for review. Existing shelf and reading entries stay unchanged. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
+      <p>We use the first work with an exact ISBN match. If no work matches, we try the exact title and a matching author. Unresolved rows are listed for review. Existing shelf and reading entries stay unchanged. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
         setFile(event.target.files?.[0] ?? null); setTotal(0); setProcessed(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');

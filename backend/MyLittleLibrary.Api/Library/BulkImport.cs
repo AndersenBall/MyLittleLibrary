@@ -36,9 +36,6 @@ public sealed class BulkImportResult
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Message { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? RequiresTitleAuthor { get; init; }
 }
 
 public static class BulkImportHandler
@@ -93,31 +90,26 @@ public static class BulkImportHandler
                     results[index] = new() { Status = "needsLookup" };
                     continue;
                 }
-                var candidates = candidatesByIsbn[isbn].ToArray();
-                var candidateWorks = candidates.Select(edition => edition.WorkId).Distinct(StringComparer.Ordinal).ToArray();
-                if (candidateWorks.Length > 1)
-                {
-                    results[index] = new()
-                    {
-                        Status = "needsLookup", RequiresTitleAuthor = true,
-                        Message = "This ISBN matches more than one stored work."
-                    };
-                    continue;
-                }
-                if (candidateWorks.Length == 0 || works.GetValueOrDefault(LibraryBook.DocumentId(candidateWorks[0])) is null)
+                // Use work ID order, not RavenDB's unspecified order for matching editions.
+                var match = candidatesByIsbn[isbn]
+                    .Where(edition => works.GetValueOrDefault(LibraryBook.DocumentId(edition.WorkId)) is not null)
+                    .GroupBy(edition => edition.WorkId, StringComparer.Ordinal)
+                    .OrderBy(group => group.Key, StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (match is null)
                 {
                     results[index] = new() { Status = "needsLookup" };
                     continue;
                 }
-                workId = candidateWorks[0];
-                var cover = new CopyDetails { CoverUrl = Agreed(candidates.Select(edition => edition.CoverUrl)) };
+                workId = match.Key;
+                var cover = new CopyDetails { CoverUrl = Agreed(match.Select(edition => edition.CoverUrl)) };
                 var suggestedCover = cover.TryNormalize(out var normalizedCover, out _) ? normalizedCover.CoverUrl : null;
-                var pages = Agreed(candidates.Select(edition => edition.PageCount));
+                var pages = Agreed(match.Select(edition => edition.PageCount));
                 copy = new CopyDetails
                 {
                     CoverUrl = copy.CoverUrl ?? suggestedCover,
                     PageCount = copy.PageCount ?? (pages > 0 ? pages : null),
-                    Format = copy.Format ?? Agreed(candidates.Select(edition => (EditionFormat?)edition.Format)),
+                    Format = copy.Format ?? Agreed(match.Select(edition => edition.Format)),
                     Isbn = copy.Isbn
                 };
             }

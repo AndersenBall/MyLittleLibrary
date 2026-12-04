@@ -117,7 +117,7 @@ Remote,Jane Doe,9780140328721,paperback,read,No`);
   assert.equal(results[0].responses.at(-1).message, 'Saved history.');
 });
 
-test('uses safe title and author disambiguation when local ISBN matching reports multiple works', async () => {
+test('chooses the first confirmed exact ISBN work in provider order, even when another work matches', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Ambiguous ISBN,Jane Doe,9780140328721,paperback,read,Yes`);
   const queries = [];
@@ -125,20 +125,51 @@ Ambiguous ISBN,Jane Doe,9780140328721,paperback,read,Yes`);
   const { results } = await run(rows, {
     bulkImportBooks: async batch => {
       batches.push(batch);
-      return batch[0].workId ? { results: [{ status: 'libraryAndHistory' }] } : {
-        results: [{ status: 'needsLookup', message: 'ISBN matched multiple works.', requiresTitleAuthor: true, workIds: ['wrong-a', 'wrong-b'] }],
-      };
+      return { results: [{ status: batch[0].workId ? 'libraryAndHistory' : 'needsLookup' }] };
     },
     searchCatalog: async query => {
       queries.push(query);
-      assert.equal(query, 'Ambiguous ISBN');
-      return work('safe-work', [edition('9780140328721')], { title: 'Ambiguous ISBN', authors: ['Jane Doe'] });
+      assert.equal(query, '9780140328721');
+      return [
+        ...work('OL100W', [edition('9780547928227')]),
+        ...work('OL300W', [edition('0140328726', { isbn13: [], isbn10: ['0140328726'], pageCount: 336 })]),
+        ...work('OL200W', [edition('9780140328721', { pageCount: 400 })], { title: 'Ambiguous ISBN', authors: ['Jane Doe'] }),
+      ];
     },
     getCatalogEditions: never,
   });
-  assert.deepEqual(queries, ['Ambiguous ISBN']);
-  assert.equal(batches[1][0].workId, 'safe-work');
+  assert.deepEqual(queries, ['9780140328721']);
+  assert.equal(batches[1][0].workId, 'OL300W');
+  assert.equal(batches[1][0].editionId, 'edition-0140328726');
+  assert.equal(batches[1][0].pageCount, 336);
   assert.deepEqual(results.map(result => result.status), ['libraryAndHistory']);
+});
+
+test('browses incomplete ISBN search results in order and stops after the first work with an exact match', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Example,Jane Doe,9780140328721,paperback,read,No`);
+  const batches = [];
+  const pages = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] };
+    },
+    searchCatalog: async query => {
+      assert.equal(query, '9780140328721');
+      return [...work('OL100W'), ...work('OL300W'), ...work('OL200W')];
+    },
+    getCatalogEditions: async (id, offset) => {
+      pages.push([id, offset]);
+      if (id === 'OL100W') return { editions: [edition('9780547928227')], nextOffset: null };
+      assert.equal(id, 'OL300W');
+      return offset === 0 ? { editions: [], nextOffset: 25 }
+        : { editions: [edition('9780140328721')], nextOffset: null };
+    },
+  });
+  assert.deepEqual(pages, [['OL100W', 0], ['OL300W', 0], ['OL300W', 25]]);
+  assert.equal(batches[1][0].workId, 'OL300W');
+  assert.deepEqual(results.map(result => result.status), ['historyOnly']);
 });
 
 test('resolves an invalid ISBN or UID by a unique exact title and compatible author, without writing the UID as personal ISBN', async () => {

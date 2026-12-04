@@ -51,7 +51,7 @@ Shelf entries are stored at `LibraryEntries/{ownerKey}/{workId}`. Reading histor
 
 **Start this version with an empty RavenDB database.** There is no migration from edition-keyed personal entries. Point upgrades at a fresh database; the app does not reset or delete the existing database.
 
-StoryGraph imports try a valid ISBN first, then use an exact normalized title and a compatible author to resolve a single work when needed. Ambiguous or unresolved rows are reported without stopping later rows. Owned rows can create both memberships in one transaction, unowned rows only create reading history, and reimport preserves existing copy and reading details.
+StoryGraph imports use the first work with a confirmed exact ISBN match. Stored matches are ordered by work ID; Open Library matches follow provider order. Only when no exact ISBN match is found does the importer try to resolve a single work by exact normalized title and compatible author. Ambiguous title-and-author matches and unresolved rows are reported without stopping later rows. Owned rows can create both memberships in one transaction, unowned rows only create reading history, and reimport preserves existing copy and reading details.
 
 On `realtornow-jeb`, private Tailscale Serve maps [the React app](https://realtornow-jeb.tail69be98.ts.net:8445/) to `127.0.0.1:18081` and [Swagger](https://realtornow-jeb.tail69be98.ts.net:8444/swagger) to `127.0.0.1:18080`.
 

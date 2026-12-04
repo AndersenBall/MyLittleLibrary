@@ -300,7 +300,7 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
     data => `Works returned: ${data.length}.`);
   const matches = exactIsbnMatches(works, canonical);
   if (!matches.length) {
-    // The search projection is allowed to be incomplete. Browse each returned work before falling back to title/author.
+    // The search projection can be incomplete. Browse in result order until a work has an exact match.
     for (const work of works) {
       let offset = 0;
       do {
@@ -314,18 +314,20 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
         if (page.nextOffset == null || page.nextOffset <= offset) break;
         offset = page.nextOffset;
       } while (true);
+      if (matches.length) break;
     }
   }
-  const workIds = [...new Set(matches.map(match => match.work.workId))];
-  if (workIds.length !== 1) return null;
-  const editions = matches.map(match => match.edition);
+  const first = matches[0];
+  if (!first) return null;
+  const workId = first.work.workId;
+  const editions = matches.filter(match => match.work.workId === workId).map(match => match.edition);
   const editionIds = [...new Set(editions.map(edition => edition.editionId))];
-  return { workId: workIds[0], editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
+  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
 }
 
 async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
   if (!row.title.trim() || !row.authors.length) {
-    return { kind: 'unresolved', reason: 'A title and author are required to resolve this row without a unique ISBN.' };
+    return { kind: 'unresolved', reason: 'A title and author are required when no work matches the ISBN.' };
   }
   const works = await track('Catalog title/author search', status => api.searchCatalog(row.title.trim(), signal, status),
     data => `Works returned: ${data.length}.`);
@@ -338,10 +340,9 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   return { kind: 'resolved', work: { workId: work.workId, suggestions: fieldsFromEditions(work.editions ?? []) } };
 }
 
-async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null, requiresTitleAuthor: boolean,
+async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,
   signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
-  // A local multi-work ISBN result explicitly requires title/author disambiguation. Never pick a remote ISBN hit in that case.
-  if (!requiresTitleAuthor && canonical) {
+  if (canonical) {
     const isbnMatch = await findRemoteIsbn(api, canonical, signal, track);
     if (isbnMatch) return { kind: 'resolved', work: isbnMatch };
   }
@@ -428,11 +429,10 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     let result: ImportResult;
     try {
       const track = trackRequests(responses, book);
-      const needsAuthor = local.requiresTitleAuthor === true;
-      const lookupKey = JSON.stringify([needsAuthor, entry.canonical, normalizeText(row.title), row.authors.map(normalizeText).sort()]);
+      const lookupKey = JSON.stringify([entry.canonical, normalizeText(row.title), row.authors.map(normalizeText).sort()]);
       const known = resolvedLookups.get(lookupKey);
       const resolution = known ? { kind: 'resolved' as const, work: known }
-        : await resolveWork(api, row, entry.canonical, needsAuthor, signal, track);
+        : await resolveWork(api, row, entry.canonical, signal, track);
       signal.throwIfAborted();
       if (resolution.kind === 'unresolved') {
         result = { title: row.title, isbn: row.isbn, responses, status: 'needsLookup', message: resolution.reason };

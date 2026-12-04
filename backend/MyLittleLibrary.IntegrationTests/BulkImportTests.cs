@@ -51,11 +51,8 @@ public sealed class BulkImportTests
             new() { Isbn = "uid-123", IsOwned = true, State = ReadingState.Read },
         ];
         var actual = await ImportAsync(api.Client, rows);
-        Assert.Equal(["historyOnly", "libraryOnly", "existing", "needsLookup", "needsLookup", "needsLookup"],
+        Assert.Equal(["historyOnly", "libraryOnly", "existing", "existing", "needsLookup", "needsLookup"],
             actual.Select(result => result.Status));
-        Assert.True(actual[3].RequiresTitleAuthor);
-        Assert.Contains("more than one stored work", actual[3].Message);
-        Assert.Null(actual[4].RequiresTitleAuthor);
 
         var shelf = Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath));
         Assert.Equal(CachedWork, shelf.WorkId);
@@ -73,6 +70,38 @@ public sealed class BulkImportTests
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(other, [rows[1]])).Status);
         Assert.Equal(ReadingState.ToBeRead, Assert.Single(await GetAsync<ReadGalleryBook[]>(other, ReadPath)).State);
         Assert.Equal(ReadingState.Read, Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath)).State);
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Fact]
+    public async Task CachedIsbnSelectsTheFirstStoredWorkByIdEvenWhenAnotherWorkMatches()
+    {
+        await using var api = new ApiScenario();
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            await seed.StoreAsync(Work(OtherWork), LibraryBook.DocumentId(OtherWork), Ct);
+            await seed.StoreAsync(Work(CachedWork), LibraryBook.DocumentId(CachedWork), Ct);
+            LibraryEdition[] editions =
+            [
+                Edition("OL200001M", OtherWork, [Match], [], 400, EditionFormat.Ebook),
+                Edition("OL200002M", "OL19999W", [Match], [], 123, EditionFormat.Audiobook), // Missing work; not confirmed.
+                Edition("OL200099M", CachedWork, [], ["054792822X"], 336, EditionFormat.Print),
+            ];
+            foreach (var edition in editions)
+                await seed.StoreAsync(edition, LibraryEdition.DocumentId(edition.EditionId), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        var first = await ImportAsync(api.Client, [new() { Isbn = Match, IsOwned = false, State = ReadingState.Read, Rating = 4 }]);
+        Assert.Equal("historyOnly", Assert.Single(first).Status);
+        var reimport = await ImportAsync(api.Client,
+            [new() { Isbn = "0-547-92822-X", IsOwned = true, State = ReadingState.ToBeRead }]);
+        Assert.Equal("libraryOnly", Assert.Single(reimport).Status);
+        var shelf = Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath));
+        Assert.Equal((CachedWork, (int?)336, (EditionFormat?)EditionFormat.Print), (shelf.WorkId, shelf.PageCount, shelf.Format));
+        var read = Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath));
+        Assert.Equal((CachedWork, ReadingState.Read, (decimal?)4), (read.WorkId, read.State, read.Rating));
+        Assert.Null(read.Isbn);
         Assert.Empty(api.Catalog.Requests);
     }
 

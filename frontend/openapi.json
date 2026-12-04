@@ -956,10 +956,6 @@
           "message": {
             "type": "string",
             "nullable": true
-          },
-          "requiresTitleAuthor": {
-            "type": "boolean",
-            "nullable": true
           }
         },
         "additionalProperties": false

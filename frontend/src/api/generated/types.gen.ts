@@ -38,7 +38,6 @@ export type BulkImportResponse = {
 export type BulkImportResult = {
     status: string;
     message?: string | null;
-    requiresTitleAuthor?: boolean | null;
 };
 
 export type BulkImportRow = {
