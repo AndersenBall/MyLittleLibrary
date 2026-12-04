@@ -436,6 +436,40 @@ public sealed class LibraryFlowTests
         Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == $"/works/{WorkId}.json");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IsbnLookupSkipsEditionsWithMissingWorksAndUsesProviderOnlyWithoutALocalMatch(bool hasLocalMatch)
+    {
+        await using var api = new ApiScenario($"isbn:{Isbn}");
+        api.Catalog.FailSearches = true;
+        if (hasLocalMatch) await SeedWorkAsync(api);
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            foreach (var (workId, editionId) in new[] { (WorkId, EditionId), ("OL10001W", "OL100002M") })
+                await seed.StoreAsync(new LibraryEdition
+                {
+                    WorkId = workId, EditionId = editionId, Title = Title, Isbn13 = [Isbn], Isbn10 = [], Publishers = []
+                }, LibraryEdition.DocumentId(editionId), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        using var search = await api.Client.GetAsync($"/api/catalog/search?q={Isbn}", Ct);
+        if (hasLocalMatch)
+        {
+            var work = Assert.Single((await ReadJsonAsync(search, HttpStatusCode.OK)).EnumerateArray());
+            Assert.Equal(WorkId, work.GetProperty("workId").GetString());
+            Assert.Equal(EditionId, Assert.Single(work.GetProperty("editions").EnumerateArray()).GetProperty("editionId").GetString());
+            Assert.Empty(api.Catalog.Requests);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, search.StatusCode);
+            Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
+        }
+        Assert.Equal(hasLocalMatch ? 3 : 2, await DocumentCountAsync(api));
+    }
+
     [Fact]
     public async Task InvalidReadingCreateDoesNotCreateAnEntryOrCallTheProvider()
     {

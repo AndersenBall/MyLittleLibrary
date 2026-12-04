@@ -56,17 +56,14 @@ public static class CatalogHandler
         if (editions.Count == 0) return [];
         var byWork = editions.GroupBy(edition => edition.WorkId, StringComparer.Ordinal).ToArray();
         var works = await session.LoadAsync<LibraryBook>(byWork.Select(group => LibraryBook.DocumentId(group.Key)), ct);
-        // Fall back to the provider rather than silently dropping a match with missing local work metadata.
-        if (works.Values.Any(work => work is null)) return [];
         return byWork.Select(group =>
         {
-            var work = works[LibraryBook.DocumentId(group.Key)];
+            if (works.GetValueOrDefault(LibraryBook.DocumentId(group.Key)) is not { } work) return null;
             return new CatalogWork(work.WorkId, work.Title, work.Authors, work.FirstPublicationYear,
                 group.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).Select(edition => edition.ToSuggestion()).ToArray())
             { InLibrary = false, ReadingState = null };
-        }).OrderBy(work => work.Title, StringComparer.OrdinalIgnoreCase).ThenBy(work => work.WorkId, StringComparer.Ordinal).ToArray();
+        }).OfType<CatalogWork>().OrderBy(work => work.Title, StringComparer.OrdinalIgnoreCase).ThenBy(work => work.WorkId, StringComparer.Ordinal).ToArray();
     }
-
 
     private static async Task<Dictionary<string, (bool InLibrary, ReadingState? State)>> LoadWorkStatesAsync(
         IEnumerable<string> workIds, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
