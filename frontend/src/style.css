@@ -75,6 +75,12 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .review-field textarea { resize: vertical; }
 .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rating-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.copy-fields { margin: 0 0 16px; padding: 8px 0 0; min-width: 0; border: 0; }
+.copy-fields legend { font-weight: 700; }
+.copy-cover-options { display: flex; gap: 8px; overflow-x: auto; margin: -6px 0 16px; padding: 2px; }
+.copy-cover-options .button { display: grid; justify-items: center; gap: 4px; padding: 5px 8px; }
+.copy-cover-options img { width: 36px; height: 54px; object-fit: cover; background: #d9e5dc; }
+.copy-cover-options button[aria-pressed='true'] { outline: 2px solid #315c4d; }
 .book-details-dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100% - 32px); padding-top: 0; }
 .book-details-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: start; gap: 12px; padding-top: 24px; background: #fbfbf8; }
 .book-details-header h2 { min-width: 0; overflow-wrap: anywhere; }
@@ -91,10 +97,11 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .book-details-dialog .remove-confirmation h3 { margin: 0; }
 .book-details-author { margin: 0; color: #52655b; }
 .book-details-pages { margin: 4px 0 0; color: #74807a; font-size: .86rem; }
-.summary-heading { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
-.book-details-dialog .summary-heading h3 { margin: 0; color: #52655b; font-size: .9rem; font-weight: 400; }
-.summary-heading h3 span { color: #74807a; font-size: .8rem; font-weight: 500; }
-.summary-toggle { padding: 5px 10px; font-size: 1rem; }
+.book-copy-preview { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 14px; }
+.book-details-dialog .book-copy-preview h3 { margin: 0 0 6px; }
+.book-copy-preview .cover-fallback { padding: 8px; }
+.book-copy-preview .cover-fallback strong { font-size: .7rem; overflow-wrap: anywhere; }
+.book-copy-preview .cover-fallback small { display: none; }
 .book-description { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.5; }
 .book-details-list { display: grid; grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); gap: 8px 14px; font-size: .9rem; }
 .book-details-list dt { color: #52655b; font-weight: 700; }
@@ -128,6 +135,11 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .hint-icon { display: block; margin-bottom: 13px; color: #bd9672; font-size: 2.5rem; }
 .results-list { max-width: 850px; display: grid; gap: 15px; margin-top: 30px; }
 .work-group { border: 1px solid #e7e7df; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px rgba(48,62,51,.035); overflow: hidden; }
+.work-result-heading { padding: 18px 20px; }
+.work-result-heading h2 { font-family: 'Playfair Display', Georgia, serif; margin-bottom: 4px; overflow-wrap: anywhere; }
+.work-result-heading p { color: #66716c; }
+.work-result-heading .edition-details { margin: 8px 0 0; }
+.work-edition-picker { border-top: 1px solid #e7e7df; }
 .work-group summary { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 20px; color: #293c35; cursor: pointer; list-style: none; }
 .work-group summary::-webkit-details-marker { display: none; }
 .work-group summary > span:first-child { min-width: 0; display: flex; flex-direction: column; gap: 5px; }

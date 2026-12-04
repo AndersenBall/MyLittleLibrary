@@ -13,7 +13,7 @@ public static class StatsHandler
         var history = await session.Query<ReadingHistoryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(entry => entry.OwnerKey == ownerKey && entry.State == ReadingState.Read)
-            .Select(entry => new { entry.EditionId, entry.FinishDate })
+            .Select(entry => new { entry.PageCount, entry.FinishDate })
             .ToListAsync(ct);
         var finished = history.Where(entry => entry.FinishDate is { } end && end.Year == today.Year && end <= today).ToArray();
         var monthlyCounts = new int[12];
@@ -23,32 +23,31 @@ public static class StatsHandler
         var shelf = await session.Query<LibraryEntry>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(entry => entry.OwnerKey == ownerKey)
-            .Select(entry => new { entry.EditionId })
+            .Select(entry => new { entry.WorkId })
             .ToListAsync(ct);
-        var shelfIds = shelf.Select(entry => entry.EditionId).ToArray();
-        var finishedIds = finished.Select(entry => LibraryEdition.DocumentId(entry.EditionId)).ToArray();
-        var editions = await session.LoadAsync<LibraryEdition>(shelfIds.Concat(finishedIds).Distinct(StringComparer.OrdinalIgnoreCase), ct);
-        var pagesRead = finishedIds.Sum(id => (long)Math.Max(0, editions.GetValueOrDefault(id)?.PageCount ?? 0));
-        var works = await session.LoadAsync<LibraryBook>(shelfIds.Select(id => editions.GetValueOrDefault(id))
-            .OfType<LibraryEdition>().Select(edition => LibraryBook.DocumentId(edition.WorkId)).Distinct(StringComparer.OrdinalIgnoreCase), ct);
+        var shelfWorkIds = shelf.Select(entry => entry.WorkId).Distinct(StringComparer.Ordinal).ToArray();
+        var works = shelfWorkIds.Length == 0
+            ? new Dictionary<string, LibraryBook>(StringComparer.Ordinal)
+            : await session.LoadAsync<LibraryBook>(shelfWorkIds.Select(LibraryBook.DocumentId), ct);
 
         var genreCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var booksWithoutGenres = 0;
-        foreach (var bookId in shelfIds)
+        foreach (var workId in shelf.Select(entry => entry.WorkId))
         {
-            var labels = editions.GetValueOrDefault(bookId) is { } edition
-                ? works.GetValueOrDefault(LibraryBook.DocumentId(edition.WorkId))?.Genres
-                : null;
-            var genres = (labels ?? []).Where(label => !string.IsNullOrWhiteSpace(label)).Select(label => label.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var genres = (works.GetValueOrDefault(LibraryBook.DocumentId(workId))?.Genres ?? [])
+                .Where(label => !string.IsNullOrWhiteSpace(label))
+                .Select(label => label.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             if (genres.Length == 0) booksWithoutGenres++;
             foreach (var genre in genres)
                 genreCounts[genre] = genreCounts.GetValueOrDefault(genre) + 1;
         }
 
+        var pagesRead = finished.Sum(entry => (long)Math.Max(0, entry.PageCount ?? 0));
         return TypedResults.Ok(new LibraryStats(today.Year, history.Count,
             history.Count(entry => entry.FinishDate is { } end && end >= pastYearStart && end <= today),
-            pagesRead, shelfIds.Length, history.Count(entry => entry.FinishDate is null), monthlyCounts, booksWithoutGenres,
+            pagesRead, shelf.Count, history.Count(entry => entry.FinishDate is null), monthlyCounts, booksWithoutGenres,
             genreCounts.OrderByDescending(genre => genre.Value).ThenBy(genre => genre.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(genre => new GenreCount(genre.Key, genre.Value)).ToArray()));
     }

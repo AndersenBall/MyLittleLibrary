@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Raven.Client.Documents.Operations;
 using Xunit;
 
@@ -10,16 +11,16 @@ public sealed class GenreTimeoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WriteCommitsBeforeBlockedGenreLookupAndReturnsVisibleEntry(bool markRead)
+    public async Task WorkEntryCommitsBeforeBlockedGenreLookupAndReturnsVisibleEntry(bool markRead)
     {
         await using var api = new ApiScenario();
         api.Catalog.IncludeGenres = true;
         api.Catalog.BlockGenreLookup = true;
 
         using var response = await PostAsync(api, markRead, Ct);
-        Assert.Equal(markRead ? HttpStatusCode.NoContent : HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(4, await DocumentCountAsync(api));
-        if (!markRead) Assert.Equal(EditionId, Assert.Single(await ShelfAsync(api)).EditionId);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(2, await DocumentCountAsync(api));
+        if (!markRead) Assert.Single(await ShelfAsync(api));
 
         await api.Catalog.GenreLookupStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
         using (var session = api.Store.OpenAsyncSession())
@@ -43,14 +44,14 @@ public sealed class GenreTimeoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancelledWriteDoesNotCancelGenreResolution(bool markRead)
+    public async Task CancelledWorkRequestDoesNotCancelGenreResolution(bool markRead)
     {
         await using var api = new ApiScenario();
         api.Catalog.IncludeGenres = true;
         api.Catalog.BlockGenreLookup = true;
         using var requestCancellation = new CancellationTokenSource();
         using var response = await PostAsync(api, markRead, requestCancellation.Token);
-        Assert.Equal(markRead ? HttpStatusCode.NoContent : HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         requestCancellation.Cancel();
 
         await api.Catalog.GenreLookupStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
@@ -68,7 +69,7 @@ public sealed class GenreTimeoutTests
         api.Catalog.FailGenreWorkProvider = true;
 
         using var response = await PostAsync(api, markRead, Ct);
-        Assert.Equal(markRead ? HttpStatusCode.NoContent : HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         await WaitForAsync(() => Task.FromResult(api.Catalog.Requests.Any(uri => uri.AbsolutePath == "/works/OL10000W.json")), expected: true);
         await WaitForAsync(async () =>
         {
@@ -76,18 +77,18 @@ public sealed class GenreTimeoutTests
             var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), TestContext.Current.CancellationToken);
             return work is not null && work.Genres is null;
         }, expected: true);
-        Assert.Equal(4, await DocumentCountAsync(api));
+        Assert.Equal(2, await DocumentCountAsync(api));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SuccessfulGenreRedirectsResolveForBothWritePaths(bool markRead)
+    public async Task SuccessfulGenreRedirectsResolveForBothWorkEntryPaths(bool markRead)
     {
         await using var api = new ApiScenario();
         api.Catalog.IncludeRedirectGenres = true;
         using var response = await PostAsync(api, markRead, Ct);
-        Assert.Equal(markRead ? HttpStatusCode.NoContent : HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         await WaitForGenresAsync(api, ["Fantasy", "Literary"]);
         Assert.Contains(api.Catalog.Requests, uri => uri.AbsolutePath == "/tags/OL176T.json");
         Assert.Contains(api.Catalog.Requests, uri => uri.AbsolutePath == "/tags/OL185T.json");
@@ -95,18 +96,25 @@ public sealed class GenreTimeoutTests
     }
 
     private const string WorkId = "OL10000W";
-    private const string EditionId = "OL100001M";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<HttpResponseMessage> PostAsync(ApiScenario api, bool markRead, CancellationToken cancellationToken) =>
-        api.Client.PostAsJsonAsync(markRead ? "/api/reading-history/books" : "/api/library/books",
-            new { workId = WorkId, editionId = EditionId, state = ReadingState.Read, rating = 5 }, cancellationToken);
+    private static Task<HttpResponseMessage> PostAsync(ApiScenario api, bool markRead, CancellationToken cancellationToken)
+    {
+        var body = new Dictionary<string, object?> { ["workId"] = WorkId };
+        if (markRead)
+        {
+            body["state"] = ReadingState.Read;
+            body["rating"] = 5m;
+        }
+        return api.Client.PostAsJsonAsync(markRead ? "/api/reading-history/books" : "/api/library/books", body, cancellationToken);
+    }
 
-    private static async Task<GalleryBook[]> ShelfAsync(ApiScenario api)
+    private static async Task<JsonElement[]> ShelfAsync(ApiScenario api)
     {
         using var response = await api.Client.GetAsync("/api/library/books", Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return Assert.IsType<GalleryBook[]>(await response.Content.ReadFromJsonAsync<GalleryBook[]>(Ct));
+        var json = Assert.IsType<JsonElement>(await response.Content.ReadFromJsonAsync<JsonElement>(Ct));
+        return json.EnumerateArray().ToArray();
     }
 
     private static async Task WaitForGenresAsync(ApiScenario api, string[] expected)
@@ -131,4 +139,5 @@ public sealed class GenreTimeoutTests
 
     private static async Task<long> DocumentCountAsync(ApiScenario api) =>
         (await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct)).CountOfDocuments;
+
 }

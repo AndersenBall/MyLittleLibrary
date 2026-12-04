@@ -4,77 +4,89 @@ using Raven.Client.Exceptions;
 
 internal static class BookStore
 {
-    // The user's entry and any missing catalog metadata commit together.
-    public static async Task<(TEntry Entry, LibraryEdition Book, LibraryBook Work, bool Created)> SaveAsync<TEntry>(
-        string? workId, string? editionId, IDocumentStore store, OpenLibraryClient catalog, ILogger logger,
-        Func<string, string> entryDocumentId, Func<LibraryEdition, TEntry> createEntry, CancellationToken ct)
-        where TEntry : class
+    // The requested personal entries and a missing shared work commit together.
+    public static async Task<(LibraryBook Work, LibraryEntry? Shelf, ReadingHistoryEntry? History,
+        bool ShelfCreated, bool HistoryCreated)> SaveAsync(
+        string workId,
+        string ownerKey,
+        IDocumentStore store,
+        OpenLibraryClient catalog,
+        ILogger logger,
+        Func<LibraryEntry>? createShelf,
+        Func<ReadingHistoryEntry>? createHistory,
+        CancellationToken ct)
     {
-        workId = workId?.Trim();
-        editionId = editionId?.Trim();
-        if (workId is null || editionId is null || !LibraryBook.IsValidWorkId(workId) || !LibraryEdition.IsValidEditionId(editionId))
-            throw new BookWriteException("Valid Open Library work and edition IDs are required.", 400);
+        workId = workId?.Trim() ?? string.Empty;
+        if (!LibraryBook.IsValidWorkId(workId))
+            throw new BookWriteException("A valid Open Library work ID is required.", 400);
 
-        var bookId = LibraryEdition.DocumentId(editionId);
-        var workDocumentId = LibraryBook.DocumentId(workId);
-        var entryId = entryDocumentId(editionId);
-        WorkImport? import = null;
-        CatalogUnavailableException? importError = null;
+        LibraryBook? importedWork = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var importedWork = false;
             using var session = store.OpenAsyncSession();
-            var entry = await session.LoadAsync<TEntry>(entryId, ct);
-            var work = await session.LoadAsync<LibraryBook>(workDocumentId, ct);
-            var book = await session.LoadAsync<LibraryEdition>(bookId, ct);
-            if ((book is not null && book.WorkId != workId) || (work is not null && book is null))
-                throw new BookWriteException("This edition does not belong to the selected work.", 404);
-            if (book is not null && work is null) continue; // The import may have committed between reads.
+            var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
+            var shelf = createShelf is null
+                ? null
+                : await session.LoadAsync<LibraryEntry>(LibraryEntry.DocumentId(ownerKey, workId), ct);
+            var history = createHistory is null
+                ? null
+                : await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
 
-            if (entry is not null)
+            var workCreated = false;
+            var shelfCreated = false;
+            var historyCreated = false;
+
+            if (work is null)
             {
-                if (book is not null && work is not null) return (entry, book, work, false);
-                break;
+                importedWork ??= await LoadWorkAsync(workId, catalog, ct);
+                work = importedWork;
+                await session.StoreAsync(work, string.Empty, LibraryBook.DocumentId(workId), ct);
+                workCreated = true;
             }
 
-            if (book is null)
+            if (createShelf is not null && shelf is null)
             {
-                if (importError is not null) throw new BookWriteException(importError.Message, 503);
-                try { import ??= await catalog.FetchWorkAsync(workId, ct); }
-                catch (CatalogUnavailableException ex)
-                {
-                    // Another request may have completed the import while the provider request failed.
-                    importError = ex;
-                    continue;
-                }
-                if (import is null) throw new BookWriteException("Open Library could not find this work.", 404);
-                var selected = import.Editions.FirstOrDefault(e => e.EditionId == editionId)
-                    ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
-                work = import.Work;
-                importedWork = true;
-                book = LibraryEdition.From(selected, work.WorkId);
-                await session.StoreAsync(work, string.Empty, workDocumentId, ct);
-                foreach (var edition in import.Editions)
-                {
-                    var imported = edition.EditionId == editionId ? book : LibraryEdition.From(edition, work.WorkId);
-                    await session.StoreAsync(imported, string.Empty, LibraryEdition.DocumentId(imported.EditionId), ct);
-                }
+                shelf = createShelf();
+                await session.StoreAsync(shelf, string.Empty, LibraryEntry.DocumentId(ownerKey, workId), ct);
+                shelfCreated = true;
             }
 
-            entry = createEntry(book);
-            await session.StoreAsync(entry, string.Empty, entryId, ct);
+            if (createHistory is not null && history is null)
+            {
+                history = createHistory();
+                await session.StoreAsync(history, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
+                historyCreated = true;
+            }
+
+            if (!workCreated && !shelfCreated && !historyCreated)
+                return (work, shelf, history, false, false);
+
             try
             {
                 await session.SaveChangesAsync(ct);
-                if (importedWork) _ = Task.Run(() => EnrichGenresAsync(workId, store, catalog, logger));
-                return (entry, book, work!, true);
+                if (workCreated) _ = Task.Run(() => EnrichGenresAsync(workId, store, catalog, logger));
+                return (work, shelf, history, shelfCreated, historyCreated);
             }
             catch (ConcurrencyException)
             {
-                // Reload the winning documents; never overwrite existing catalog metadata or user entries.
+                // Reopen the session and return the winning create-only documents on the next attempt.
             }
         }
+
         throw new BookWriteException("The book write conflicted and could not be read back.", 409);
+    }
+
+    private static async Task<LibraryBook> LoadWorkAsync(string workId, OpenLibraryClient catalog, CancellationToken ct)
+    {
+        try
+        {
+            return await catalog.FetchWorkMetadataAsync(workId, ct)
+                ?? throw new BookWriteException("Open Library could not find this work.", 404);
+        }
+        catch (CatalogUnavailableException ex)
+        {
+            throw new BookWriteException(ex.Message, 503);
+        }
     }
 
     private static async Task EnrichGenresAsync(string workId, IDocumentStore store, OpenLibraryClient catalog, ILogger logger)

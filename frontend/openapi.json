@@ -5,39 +5,6 @@
     "version": "1.0"
   },
   "paths": {
-    "/api/books/{editionId}": {
-      "get": {
-        "tags": [
-          "Books"
-        ],
-        "operationId": "getBookDetails",
-        "parameters": [
-          {
-            "name": "editionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found"
-          }
-        }
-      }
-    },
     "/api/catalog/search": {
       "get": {
         "tags": [
@@ -262,6 +229,136 @@
         }
       }
     },
+    "/api/library/books/{workId}": {
+      "get": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "getLibraryBookDetails",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "removeLibraryBook",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/library/books/{workId}/copy": {
+      "put": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "updateLibraryBookCopy",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryBook"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          }
+        }
+      }
+    },
     "/api/library/bulk-import": {
       "post": {
         "tags": [
@@ -294,32 +391,6 @@
           },
           "415": {
             "description": "Unsupported Media Type"
-          }
-        }
-      }
-    },
-    "/api/library/books/{editionId}": {
-      "delete": {
-        "tags": [
-          "Library"
-        ],
-        "operationId": "removeLibraryBook",
-        "parameters": [
-          {
-            "name": "editionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "404": {
-            "description": "Not Found"
           }
         }
       }
@@ -374,8 +445,25 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadGalleryBook"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadGalleryBook"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request",
@@ -423,7 +511,38 @@
         }
       }
     },
-    "/api/reading-history/books/{editionId}": {
+    "/api/reading-history/books/{workId}": {
+      "get": {
+        "tags": [
+          "Reading History"
+        ],
+        "operationId": "getReadBookDetails",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Reading History"
@@ -431,7 +550,7 @@
         "operationId": "removeReadBook",
         "parameters": [
           {
-            "name": "editionId",
+            "name": "workId",
             "in": "path",
             "required": true,
             "schema": {
@@ -455,7 +574,7 @@
         "operationId": "updateBookReadingState",
         "parameters": [
           {
-            "name": "editionId",
+            "name": "workId",
             "in": "path",
             "required": true,
             "schema": {
@@ -478,7 +597,14 @@
             "description": "No Content"
           },
           "404": {
-            "description": "Not Found"
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request",
@@ -506,7 +632,80 @@
         }
       }
     },
-    "/api/reading-history/books/{editionId}/review": {
+    "/api/reading-history/books/{workId}/copy": {
+      "put": {
+        "tags": [
+          "Reading History"
+        ],
+        "operationId": "updateReadBookCopy",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadGalleryBook"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          }
+        }
+      }
+    },
+    "/api/reading-history/books/{workId}/review": {
       "put": {
         "tags": [
           "Reading History"
@@ -514,7 +713,7 @@
         "operationId": "updateBookReview",
         "parameters": [
           {
-            "name": "editionId",
+            "name": "workId",
             "in": "path",
             "required": true,
             "schema": {
@@ -537,7 +736,14 @@
             "description": "No Content"
           },
           "404": {
-            "description": "Not Found"
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "400": {
             "description": "Bad Request",
@@ -590,15 +796,38 @@
     "schemas": {
       "AddLibraryBookRequest": {
         "required": [
-          "editionId",
           "workId"
         ],
         "type": "object",
         "properties": {
-          "workId": {
-            "type": "string"
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
           },
-          "editionId": {
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
+          },
+          "workId": {
             "type": "string"
           }
         },
@@ -606,18 +835,41 @@
       },
       "BookDetails": {
         "required": [
-          "edition",
           "inLibrary",
           "readingState",
           "work"
         ],
         "type": "object",
         "properties": {
-          "edition": {
-            "$ref": "#/components/schemas/LibraryEdition"
-          },
           "work": {
             "$ref": "#/components/schemas/LibraryBook"
+          },
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
           },
           "inLibrary": {
             "type": "boolean"
@@ -700,20 +952,55 @@
           "message": {
             "type": "string",
             "nullable": true
+          },
+          "requiresTitleAuthor": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false
       },
       "BulkImportRow": {
         "required": [
-          "isbn",
           "isOwned",
           "state"
         ],
         "type": "object",
         "properties": {
           "isbn": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "workId": {
+            "type": "string",
+            "nullable": true
+          },
+          "personalIsbn": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
           },
           "isOwned": {
             "type": "boolean"
@@ -741,14 +1028,11 @@
       },
       "CatalogEdition": {
         "required": [
-          "alreadyAdded",
           "editionId",
           "editionUrl",
-          "format",
           "isbn10",
           "isbn13",
           "publishers",
-          "readingState",
           "title"
         ],
         "type": "object",
@@ -760,7 +1044,18 @@
             "type": "string"
           },
           "format": {
-            "$ref": "#/components/schemas/EditionFormat"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
           },
           "publishers": {
             "type": "array",
@@ -796,7 +1091,33 @@
           "editionUrl": {
             "type": "string"
           },
-          "alreadyAdded": {
+          "description": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogEditionPage": {
+        "required": [
+          "editions",
+          "inLibrary",
+          "readingState"
+        ],
+        "type": "object",
+        "properties": {
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEdition"
+            }
+          },
+          "nextOffset": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "inLibrary": {
             "type": "boolean"
           },
           "readingState": {
@@ -812,30 +1133,6 @@
                 "nullable": true
               }
             ]
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "CatalogEditionPage": {
-        "required": [
-          "editions"
-        ],
-        "type": "object",
-        "properties": {
-          "editions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogEdition"
-            }
-          },
-          "nextOffset": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
           }
         },
         "additionalProperties": false
@@ -844,6 +1141,8 @@
         "required": [
           "authors",
           "editions",
+          "inLibrary",
+          "readingState",
           "title",
           "workId"
         ],
@@ -871,6 +1170,56 @@
             "items": {
               "$ref": "#/components/schemas/CatalogEdition"
             }
+          },
+          "inLibrary": {
+            "type": "boolean"
+          },
+          "readingState": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CopyDetails": {
+        "type": "object",
+        "properties": {
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -887,20 +1236,16 @@
         "required": [
           "addedAt",
           "authors",
-          "editionId",
-          "format",
-          "title"
+          "title",
+          "workId"
         ],
         "type": "object",
         "properties": {
-          "editionId": {
+          "workId": {
             "type": "string"
           },
           "title": {
             "type": "string"
-          },
-          "format": {
-            "$ref": "#/components/schemas/EditionFormat"
           },
           "authors": {
             "type": "array",
@@ -909,6 +1254,29 @@
             }
           },
           "coverUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
             "type": "string",
             "nullable": true
           },
@@ -1028,68 +1396,6 @@
         },
         "additionalProperties": false
       },
-      "LibraryEdition": {
-        "required": [
-          "editionId",
-          "format",
-          "isbn10",
-          "isbn13",
-          "publishers",
-          "title",
-          "workId"
-        ],
-        "type": "object",
-        "properties": {
-          "editionId": {
-            "type": "string"
-          },
-          "workId": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "format": {
-            "$ref": "#/components/schemas/EditionFormat"
-          },
-          "publishers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "publicationDate": {
-            "type": "string",
-            "nullable": true
-          },
-          "pageCount": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "isbn10": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "isbn13": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "coverUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "LibraryStats": {
         "required": [
           "booksRead",
@@ -1150,16 +1456,39 @@
       },
       "MarkBookAsReadRequest": {
         "required": [
-          "editionId",
           "state",
           "workId"
         ],
         "type": "object",
         "properties": {
-          "workId": {
-            "type": "string"
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
           },
-          "editionId": {
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
+          },
+          "workId": {
             "type": "string"
           },
           "state": {
@@ -1217,21 +1546,17 @@
       "ReadGalleryBook": {
         "required": [
           "authors",
-          "editionId",
-          "format",
           "state",
-          "title"
+          "title",
+          "workId"
         ],
         "type": "object",
         "properties": {
-          "editionId": {
+          "workId": {
             "type": "string"
           },
           "title": {
             "type": "string"
-          },
-          "format": {
-            "$ref": "#/components/schemas/EditionFormat"
           },
           "authors": {
             "type": "array",
@@ -1243,12 +1568,49 @@
             "type": "string",
             "nullable": true
           },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
+          },
           "state": {
             "$ref": "#/components/schemas/ReadingState"
           },
           "rating": {
             "type": "number",
             "format": "double",
+            "nullable": true
+          },
+          "reviewComment": {
+            "type": "string",
+            "nullable": true
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "finishDate": {
+            "type": "string",
+            "format": "date",
             "nullable": true
           }
         },
@@ -1329,9 +1691,6 @@
     }
   },
   "tags": [
-    {
-      "name": "Books"
-    },
     {
       "name": "Catalog"
     },

@@ -18,6 +18,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
   const [file, setFile] = useState<File | null>(null);
   const [running, setRunning] = useState(false);
   const [total, setTotal] = useState(0);
+  const [processed, setProcessed] = useState(0);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [batch, setBatch] = useState<ImportProgress | null>(null);
   const [current, setCurrent] = useState<ImportProgress | null>(null);
@@ -32,7 +33,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     const controller = new AbortController();
     const { signal } = controller;
     request.current = controller;
-    setRunning(true); setTotal(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');
+    setRunning(true); setTotal(0); setProcessed(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');
     try {
       const rows = parseStoryGraph(await file.text());
       signal.throwIfAborted();
@@ -42,6 +43,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
         setCurrent(null);
         setResults(previous => [...previous, result]);
       }, progress => {
+        setProcessed(progress.completed);
         if (progress.book) setCurrent(progress);
         else setBatch(progress);
       });
@@ -53,9 +55,9 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     }
   }
 
-  const complete = !running && total > 0 && results.length === total;
+  const complete = !running && total > 0 && processed === total;
   const counts = countImportResults(results);
-  const issues = results.filter(({ status }) => status === 'failed' || status === 'partial');
+  const issues = results.filter(({ status }) => status === 'failed' || status === 'needsLookup');
   const visibleResults = errorsOnly ? issues : results;
 
   return <section className="page import-page">
@@ -66,7 +68,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
       <p>Books and audiobooks are matched by ISBN against stored editions or Open Library. Rows without a valid ISBN and editions already in your library or reading history are skipped. StoryGraph ratings are kept when they’re 1–5 stars in half-star increments.</p>
       <label htmlFor="storygraph-file">StoryGraph CSV</label>
       <input id="storygraph-file" type="file" accept=".csv,text/csv" required disabled={running} onChange={event => {
-        setFile(event.target.files?.[0] ?? null); setTotal(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');
+        setFile(event.target.files?.[0] ?? null); setTotal(0); setProcessed(0); setResults([]); setBatch(null); setCurrent(null); setErrorsOnly(false); setError('');
       }} />
       <button className="button button-primary" type="submit" disabled={!file || running}>{running ? 'Importing…' : 'Start import'}</button>
       {running && <p role="status">{total === 0 ? 'Reading your CSV…' : 'Keep this page open while your books are imported.'}</p>}
@@ -74,12 +76,11 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
     </form>
     {total > 0 && <div className="stats-panel import-form">
       <label htmlFor="storygraph-progress">Import progress</label>
-      <progress id="storygraph-progress" value={results.length} max={total} />
-      <p>{results.length} of {total} rows processed</p>
+      <progress id="storygraph-progress" value={processed} max={total} />
+      <p>{processed} of {total} rows processed</p>
       {complete && <>
-        <p role="status">Import complete: {counts.library} added to the library, {counts.history} saved to Reading History, {counts.failed ?? 0} could not be imported.</p>
-        {!!counts.partial && <p>Added to My Library but could not save reading status: {counts.partial}.</p>}
-        <p>Skipped: {counts.invalidIsbn ?? 0} missing or invalid ISBNs, {counts.existing ?? 0} already in your lists or duplicated.</p>
+        <p role="status">Import complete: {counts.library} added to the library, {counts.history} saved to Reading History, {counts.failed ?? 0} failed, {counts.needsLookup ?? 0} need review.</p>
+        <p>Already present: {counts.existing ?? 0}. Rows are matched by ISBN first, then by exact title and compatible author.</p>
       </>}
     </div>}
     {total > 0 && <section className="stats-panel import-form import-activity" aria-labelledby="import-activity-heading">
