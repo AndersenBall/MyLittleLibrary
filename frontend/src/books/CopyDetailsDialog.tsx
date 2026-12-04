@@ -29,15 +29,12 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
     </div>}
     <label className="review-field">Page count
       <input type="number" min="1" max="2147483647" step="1" value={value.pageCount ?? ''}
+        list={pages.length ? `${id}-pages` : undefined} placeholder={pages.length ? 'Choose or enter a page count' : undefined}
         onChange={event => onChange({ ...value, pageCount: Number.isNaN(event.currentTarget.valueAsNumber) ? null : event.currentTarget.valueAsNumber })} />
     </label>
-    {pages.length > 0 && <label className="review-field">Suggested page counts
-      <select value={value.pageCount != null && pages.includes(value.pageCount) ? value.pageCount : ''}
-        onChange={event => { if (event.currentTarget.value) onChange({ ...value, pageCount: Number(event.currentTarget.value) }); }}>
-        <option value="">Choose a page count</option>
-        {pages.map(pageCount => <option key={pageCount} value={pageCount}>{pageCount} pages</option>)}
-      </select>
-    </label>}
+    {pages.length > 0 && <datalist id={`${id}-pages`}>
+      {pages.map(pageCount => <option key={pageCount} value={pageCount} />)}
+    </datalist>}
     <label className="review-field">Format
       <select value={value.format ?? ''} onChange={event => onChange({ ...value, format: (event.currentTarget.value || null) as EditionFormat | null })}>
         <option value="">Unknown</option><option>Print</option><option>Ebook</option><option>Audiobook</option>
