@@ -33,7 +33,10 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
     if (!distinctSuggestions.has(fingerprint) || edition.editionId === selectedId) distinctSuggestions.set(fingerprint, edition);
   }
   const suggestions = [...distinctSuggestions.values()];
-  const options: CopyOptions = { initial: { coverUrl: selected?.coverUrl, pageCount: selected?.pageCount, format: selected?.format }, suggestions };
+  const options: CopyOptions = {
+    initial: { coverUrl: selected?.coverUrl ?? suggestions.find(edition => edition.coverUrl)?.coverUrl, pageCount: selected?.pageCount, format: selected?.format },
+    suggestions,
+  };
 
   async function loadMore() {
     if (offset === null || browseRequest.current) return;

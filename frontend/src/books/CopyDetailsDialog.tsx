@@ -11,22 +11,23 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
   value: CopyDetails; suggestions?: CatalogEdition[]; onChange: (value: CopyDetails) => void; disabled: boolean;
 }) {
   const id = useId();
-  const covers = [...new Set(suggestions.flatMap(edition => edition.coverUrl ? [edition.coverUrl] : []))];
+  const [originalCover] = useState(value.coverUrl);
+  const covers = [...new Set([originalCover, ...suggestions.map(edition => edition.coverUrl)]
+    .filter((url): url is string => !!url))];
   const pages = [...new Set(suggestions.flatMap(edition => edition.pageCount == null ? [] : [edition.pageCount]))].sort((a, b) => a - b);
   const isbns = [...new Set(suggestions.flatMap(edition => edition.isbn13.length > 0 ? edition.isbn13 : edition.isbn10))];
   return <fieldset className="copy-fields" disabled={disabled}>
     <legend>Copy details (optional)</legend>
-    <label className="review-field">Cover URL
-      <input type="url" placeholder="https://…" value={value.coverUrl ?? ''}
-        onChange={event => onChange({ ...value, coverUrl: event.currentTarget.value || null })} />
-    </label>
-    {covers.length > 0 && <div className="copy-cover-options" aria-label="Suggested covers">
+    {covers.length ? <div className="copy-cover-options" role="group" aria-label="Cover picture">
       {covers.map((url, index) => <button key={url} type="button" className="button button-secondary"
-        aria-label={`Use suggested cover ${index + 1}`} aria-pressed={value.coverUrl === url}
+        aria-pressed={value.coverUrl === url}
         onClick={() => onChange({ ...value, coverUrl: url })}>
-        <img src={url} loading="lazy" referrerPolicy="no-referrer" alt="" /><span>Cover {index + 1}</span>
+        <img src={url} loading="lazy" referrerPolicy="no-referrer" alt="" />
+        <span>Cover {index + 1}{value.coverUrl === url ? ' · Selected' : ''}</span>
       </button>)}
-    </div>}
+      <button type="button" className="button button-secondary" aria-pressed={!value.coverUrl}
+        onClick={() => onChange({ ...value, coverUrl: null })}>No cover{!value.coverUrl ? ' · Selected' : ''}</button>
+    </div> : <p>No cover available.</p>}
     <label className="review-field">Page count
       <input type="number" min="1" max="2147483647" step="1" value={value.pageCount ?? ''}
         list={pages.length ? `${id}-pages` : undefined} placeholder={pages.length ? 'Choose or enter a page count' : undefined}

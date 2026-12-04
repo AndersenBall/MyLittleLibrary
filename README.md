@@ -41,7 +41,7 @@ The opt-in `compose.dev.yaml` uses one fixed server-side identity. Everyone with
 
 The API creates the `MyLittleLibrary` RavenDB database on startup. RavenDB is reachable only on the project network and stores data in the `mylittlelibrary_ravendb-data` volume. Keep that volume when recreating containers. For a standalone API, set `RavenDb__Url` and `RavenDb__Database` to your RavenDB instance and database.
 
-For Open Library's identified API rate limit, set `MYLITTLELIBRARY_OPEN_LIBRARY_CONTACT_EMAIL` for Compose (or `OpenLibrary__ContactEmail` for a standalone API). Without a valid address the app uses the lower anonymous limit. Use a catalog cover or enter your own HTTPS image URL. Missing or broken covers display a placeholder.
+For Open Library's identified API rate limit, set `MYLITTLELIBRARY_OPEN_LIBRARY_CONTACT_EMAIL` for Compose (or `OpenLibrary__ContactEmail` for a standalone API). Without a valid address the app uses the lower anonymous limit. Choose a cover from the available pictures; new copies default to the first available cover. Missing or broken covers display a placeholder.
 
 Search returns works with optional edition suggestions. You can save the work immediately, choose an edition to prefill the form, or browse more editions one page at a time. An exact ISBN lookup can select a suggestion, but does not save that ISBN on your copy unless you choose or enter it. Correct any suggested page count before saving, or leave it unknown.
 
