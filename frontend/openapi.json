@@ -829,6 +829,10 @@
           },
           "workId": {
             "type": "string"
+          },
+          "editionId": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -972,6 +976,10 @@
             "nullable": true
           },
           "workId": {
+            "type": "string",
+            "nullable": true
+          },
+          "editionId": {
             "type": "string",
             "nullable": true
           },
@@ -1490,6 +1498,10 @@
           },
           "workId": {
             "type": "string"
+          },
+          "editionId": {
+            "type": "string",
+            "nullable": true
           },
           "state": {
             "$ref": "#/components/schemas/ReadingState"

@@ -68,7 +68,7 @@ public static class ReadingHistoryHandler
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
         {
-            var saved = await BookStore.SaveAsync(workId, ownerKey, store, catalog, logger, null,
+            var saved = await BookStore.SaveAsync(workId, input.EditionId, ownerKey, store, catalog, logger, null,
                 () =>
                 {
                     var entry = new ReadingHistoryEntry

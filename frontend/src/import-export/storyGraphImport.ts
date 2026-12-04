@@ -28,7 +28,7 @@ type SuggestedFields = Pick<BulkImportRow, 'coverUrl' | 'pageCount' | 'format'>;
 type PreparedRow =
   | { kind: 'eligible'; canonical: string | null; lookupIsbn: string | null; isOwned: boolean; reading: ReadingHistoryInput }
   | { kind: 'invalid'; status: 'needsLookup' | 'failed'; message: string };
-type ResolvedWork = { workId: string; suggestions: SuggestedFields };
+type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields };
 type WorkResolution = { kind: 'resolved'; work: ResolvedWork } | { kind: 'unresolved'; reason: string };
 
 export type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
@@ -241,12 +241,13 @@ function copyFields(row: StoryGraphRow): SuggestedFields & Pick<BulkImportRow, '
   return fields;
 }
 
-function bulkRow(row: StoryGraphRow, prepared: Extract<PreparedRow, { kind: 'eligible' }>, workId?: string, suggestions: SuggestedFields = {}): BulkImportRow {
+function bulkRow(row: StoryGraphRow, prepared: Extract<PreparedRow, { kind: 'eligible' }>, match?: ResolvedWork): BulkImportRow {
   return {
-    ...suggestions,
+    ...match?.suggestions,
     ...copyFields(row),
     isbn: prepared.lookupIsbn,
-    ...(workId ? { workId } : {}),
+    ...(match ? { workId: match.workId } : {}),
+    ...(match?.editionId ? { editionId: match.editionId } : {}),
     ...prepared.reading,
     isOwned: prepared.isOwned,
   };
@@ -317,7 +318,9 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
   }
   const workIds = [...new Set(matches.map(match => match.work.workId))];
   if (workIds.length !== 1) return null;
-  return { workId: workIds[0], suggestions: fieldsFromEditions(matches.map(match => match.edition)) };
+  const editions = matches.map(match => match.edition);
+  const editionIds = [...new Set(editions.map(edition => edition.editionId))];
+  return { workId: workIds[0], editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
 }
 
 async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
@@ -439,7 +442,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
         result = { ...book, responses, status: 'existing', message: 'This import already completed the requested memberships.' };
       } else {
         const remote = await track('Bulk import resolved work', status => api.bulkImportBooks([
-          bulkRow(row, entry, resolution.work.workId, resolution.work.suggestions),
+          bulkRow(row, entry, resolution.work),
         ], signal, status), data => `Row results returned: ${data.results.length}.`);
         if (!Array.isArray(remote.results) || remote.results.length !== 1) throw new Error('The resolved-work import returned an unexpected number of results.');
         const remoteResult = remote.results[0];

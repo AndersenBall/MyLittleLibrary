@@ -4,10 +4,11 @@ using Raven.Client.Exceptions;
 
 internal static class BookStore
 {
-    // The requested personal entries and a missing shared work commit together.
+    // Missing catalog documents and the requested personal entries commit together.
     public static async Task<(LibraryBook Work, LibraryEntry? Shelf, ReadingHistoryEntry? History,
         bool ShelfCreated, bool HistoryCreated)> SaveAsync(
         string workId,
+        string? editionId,
         string ownerKey,
         IDocumentStore store,
         OpenLibraryClient catalog,
@@ -20,7 +21,12 @@ internal static class BookStore
         if (!LibraryBook.IsValidWorkId(workId))
             throw new BookWriteException("A valid Open Library work ID is required.", 400);
 
+        editionId = editionId?.Trim();
+        if (editionId is not null && !LibraryEdition.IsValidEditionId(editionId))
+            throw new BookWriteException("A valid Open Library edition ID is required when choosing an edition.", 400);
+
         LibraryBook? importedWork = null;
+        LibraryEdition? importedEdition = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             using var session = store.OpenAsyncSession();
@@ -31,6 +37,9 @@ internal static class BookStore
             var history = createHistory is null
                 ? null
                 : await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
+
+            if (work is not null && (createShelf is null || shelf is not null) && (createHistory is null || history is not null))
+                return (work, shelf, history, false, false);
 
             var workCreated = false;
             var shelfCreated = false;
@@ -44,6 +53,18 @@ internal static class BookStore
                 workCreated = true;
             }
 
+            if (editionId is not null)
+            {
+                var id = LibraryEdition.DocumentId(editionId);
+                var edition = await session.LoadAsync<LibraryEdition>(id, ct);
+                if (edition is not null && edition.WorkId != workId)
+                    throw new BookWriteException("This edition does not belong to the selected work.", 404);
+                if (edition is null)
+                {
+                    importedEdition ??= await LoadEditionAsync(workId, editionId, catalog, ct);
+                    await session.StoreAsync(importedEdition, string.Empty, id, ct);
+                }
+            }
             if (createShelf is not null && shelf is null)
             {
                 shelf = createShelf();
@@ -58,8 +79,6 @@ internal static class BookStore
                 historyCreated = true;
             }
 
-            if (!workCreated && !shelfCreated && !historyCreated)
-                return (work, shelf, history, false, false);
 
             try
             {
@@ -82,6 +101,19 @@ internal static class BookStore
         {
             return await catalog.FetchWorkMetadataAsync(workId, ct)
                 ?? throw new BookWriteException("Open Library could not find this work.", 404);
+        }
+        catch (CatalogUnavailableException ex)
+        {
+            throw new BookWriteException(ex.Message, 503);
+        }
+    }
+
+    private static async Task<LibraryEdition> LoadEditionAsync(string workId, string editionId, OpenLibraryClient catalog, CancellationToken ct)
+    {
+        try
+        {
+            return await catalog.FetchEditionAsync(workId, editionId, ct)
+                ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
         }
         catch (CatalogUnavailableException ex)
         {

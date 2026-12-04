@@ -95,13 +95,13 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
     </details>
     {action === 'library' && <CopyDetailsDialog title={work.title} heading="Add to Library" {...options}
       onClose={() => setAction(undefined)} onSave={async copy => {
-        await api.addLibraryBook(work.workId, copy);
+        await api.addLibraryBook(work.workId, copy, selected?.editionId);
         focusHeading.current = true;
         setWork(current => ({ ...current, inLibrary: true }));
       }} />}
     {action === 'reading' && <ReadingHistoryDialog title={work.title} copy={options}
       onClose={() => setAction(undefined)} onSave={async (entry, copy) => {
-        const saved = await api.markBookAsRead(work.workId, entry, copy);
+        const saved = await api.markBookAsRead(work.workId, entry, copy, selected?.editionId);
         focusHeading.current = true;
         setWork(current => ({ ...current, readingState: saved.state }));
       }} />}

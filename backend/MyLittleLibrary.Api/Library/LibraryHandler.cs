@@ -74,7 +74,7 @@ public static class LibraryHandler
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         try
         {
-            var saved = await BookStore.SaveAsync(workId, ownerKey, store, catalog, logger,
+            var saved = await BookStore.SaveAsync(workId, input.EditionId, ownerKey, store, catalog, logger,
                 () =>
                 {
                     var entry = new LibraryEntry { OwnerKey = ownerKey, WorkId = workId, AddedAt = DateTimeOffset.UtcNow };

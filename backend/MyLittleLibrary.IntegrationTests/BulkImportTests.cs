@@ -83,7 +83,7 @@ public sealed class BulkImportTests
         api.Catalog.FailEditionOffset = 0;
         BulkImportRow row = new()
         {
-            WorkId = ColdWork, Isbn = "storygraph-uid", IsOwned = true, State = ReadingState.Read,
+            WorkId = ColdWork, EditionId = "OL100001M", Isbn = "storygraph-uid", IsOwned = true, State = ReadingState.Read,
             PageCount = 336, Format = EditionFormat.Audiobook, CoverUrl = "https://example.test/cover.jpg", Rating = 4.5m,
             StartDate = new(2024, 6, 1), FinishDate = new(2024, 6, 10),
         };
@@ -96,6 +96,12 @@ public sealed class BulkImportTests
         Assert.Null(shelf.Isbn);
         Assert.Null(history.Isbn);
         Assert.Equal((row.Rating, row.StartDate, row.FinishDate), (history.Rating, history.StartDate, history.FinishDate));
+        using (var verify = api.Store.OpenAsyncSession())
+        {
+            var edition = Assert.Single(await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct));
+            Assert.Equal(row.EditionId, edition.EditionId);
+            Assert.Equal(300, edition.PageCount);
+        }
         using var edit = await api.Client.PutAsJsonAsync($"{BooksPath}/{ColdWork}/copy", new { pageCount = 340 }, Ct);
         Assert.True(edit.IsSuccessStatusCode);
         BulkImportRow changed = new() { WorkId = ColdWork, IsOwned = true, State = ReadingState.DidNotFinish, PageCount = 900 };
@@ -130,7 +136,7 @@ public sealed class BulkImportTests
 
         BulkImportRow[] failingRows =
         [
-            new() { WorkId = ColdWork, IsOwned = true, State = ReadingState.Read, Rating = 1 },
+            new() { WorkId = ColdWork, EditionId = "OL100001M", IsOwned = true, State = ReadingState.Read, Rating = 1 },
             new() { WorkId = OtherWork, IsOwned = true, State = ReadingState.ToBeRead, Rating = 4 },
             new() { WorkId = CachedWork, IsOwned = true, State = ReadingState.CurrentlyReading },
         ];
@@ -142,6 +148,7 @@ public sealed class BulkImportTests
         using (var verify = api.Store.OpenAsyncSession())
         {
             Assert.Null(await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(ColdWork), Ct));
+            Assert.Null(await verify.LoadAsync<LibraryEdition>(LibraryEdition.DocumentId("OL100001M"), Ct));
             Assert.NotNull(await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(CachedWork), Ct));
         }
 

@@ -75,6 +75,17 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         };
     }
 
+    internal async Task<LibraryEdition?> FetchEditionAsync(string workId, string editionId, CancellationToken ct)
+    {
+        using var response = await GetAsync($"books/{editionId}.json", ct);
+        if (response is null) return null;
+        var doc = response.RootElement;
+        if (ReadKey(doc, "/books/", EditionIdPattern()) != editionId ||
+            !Array(doc, "works").Any(work => Text(work, "key") == $"/works/{workId}"))
+            return null;
+        return LibraryEdition.From(ReadEdition(editionId, doc), workId);
+    }
+
     internal async Task<string[]?> FetchGenresAsync(string workId, CancellationToken ct)
     {
         using var details = await GetAsync($"works/{workId}.json", ct);
@@ -140,11 +151,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             if ((relatedWorks.Length == 0 || relatedWorks.Contains($"/works/{workId}", StringComparer.Ordinal)) &&
                 Array(doc, "languages").Any(language => Text(language, "key") == "/languages/eng"))
                 englishIds.Add(id);
-            editions.Add(id, CreateEdition(id, Text(doc, "title") ?? "Untitled edition", Text(doc, "physical_format"), Texts(doc, "publishers"),
-                Text(doc, "publish_date"),
-                Texts(doc, "isbn_10").Concat(Texts(doc, "isbn_13")),
-                Array(doc, "covers").Select(PositiveInt).FirstOrDefault(x => x.HasValue), ReadPageCount(doc),
-                Description(doc, "description")));
+            editions.Add(id, ReadEdition(id, doc));
         }
         return (count, [.. editions.Values], englishIds);
     }
@@ -175,6 +182,11 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             throw new CatalogUnavailableException(ex);
         }
     }
+
+    private static CatalogEdition ReadEdition(string id, JsonElement doc) =>
+        CreateEdition(id, Text(doc, "title") ?? "Untitled edition", Text(doc, "physical_format"), Texts(doc, "publishers"),
+            Text(doc, "publish_date"), Texts(doc, "isbn_10").Concat(Texts(doc, "isbn_13")),
+            Array(doc, "covers").Select(PositiveInt).FirstOrDefault(x => x.HasValue), ReadPageCount(doc), Description(doc, "description"));
 
     private static CatalogEdition CreateEdition(string id, string title, string? physicalFormat, string[] publishers,
         string? date, IEnumerable<string> values, int? cover, int? pageCount = null, string? description = null)

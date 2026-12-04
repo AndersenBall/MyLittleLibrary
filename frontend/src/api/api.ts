@@ -43,14 +43,14 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
       const get = collection === 'library' ? getLibraryBookDetails : getReadBookDetails;
       return (await get({ client, path: { workId }, signal, throwOnError: true })).data;
     },
-    async addLibraryBook(workId: string, copy: CopyDetails) {
-      return (await add({ client, body: { workId, ...copy }, throwOnError: true })).data;
+    async addLibraryBook(workId: string, copy: CopyDetails, editionId?: string) {
+      return (await add({ client, body: { workId, editionId, ...copy }, throwOnError: true })).data;
     },
     async bulkImportBooks(rows: BulkImportRow[], signal: AbortSignal, onStatus?: StatusObserver) {
       return (await bulkImportLibraryBooks({ client, body: { rows }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, entry: ReadingHistoryInput, copy: CopyDetails = {}) {
-      return (await markRead({ client, body: { workId, ...entry, ...copy }, throwOnError: true })).data;
+    async markBookAsRead(workId: string, entry: ReadingHistoryInput, copy: CopyDetails = {}, editionId?: string) {
+      return (await markRead({ client, body: { workId, editionId, ...entry, ...copy }, throwOnError: true })).data;
     },
     async removeLibraryBook(workId: string) {
       await removeLibraryBook({ client, path: { workId }, throwOnError: true });

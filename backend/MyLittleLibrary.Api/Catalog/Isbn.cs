@@ -1,3 +1,4 @@
+using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Session;
 
 internal static class Isbn
@@ -25,7 +26,7 @@ internal static class Isbn
         var isbn13s = canonicalIsbns.Distinct(StringComparer.Ordinal).ToArray();
         if (isbn13s.Length == 0) return Task.FromResult(new List<LibraryEdition>());
         var isbn10s = isbn13s.Where(isbn => isbn.StartsWith("978", StringComparison.Ordinal)).Select(To10).ToArray();
-        var query = session.Advanced.AsyncDocumentQuery<LibraryEdition>()
+        var query = session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByIsbn>()
             .OpenSubclause().WhereIn(nameof(LibraryEdition.Isbn13), isbn13s);
         if (isbn10s.Length > 0) query.OrElse().WhereIn(nameof(LibraryEdition.Isbn10), isbn10s);
         return query.CloseSubclause().WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
@@ -46,4 +47,10 @@ internal static class Isbn
         var check = (11 - sum % 11) % 11;
         return digits + (check == 10 ? "X" : check.ToString());
     }
+}
+
+// Register at startup rather than letting the first ISBN lookup create an auto-index.
+internal sealed class LibraryEditionsByIsbn : AbstractIndexCreationTask<LibraryEdition>
+{
+    public LibraryEditionsByIsbn() => Map = editions => from edition in editions select new { edition.Isbn10, edition.Isbn13 };
 }

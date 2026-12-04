@@ -25,6 +25,7 @@ public sealed class LibraryEntry
 public sealed class AddLibraryBookRequest : CopyDetails
 {
     public required string WorkId { get; init; }
+    public string? EditionId { get; init; }
 }
 
 public sealed record GalleryBook(

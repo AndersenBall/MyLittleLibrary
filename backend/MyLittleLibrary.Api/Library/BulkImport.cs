@@ -13,6 +13,7 @@ public sealed class BulkImportRow
 {
     public string? Isbn { get; init; } // Lookup only, not a personal copy field.
     public string? WorkId { get; init; } // Set when the browser resolved the work from the catalog.
+    public string? EditionId { get; init; } // A single resolved catalog suggestion, not a personal field.
     public string? PersonalIsbn { get; init; }
     public string? CoverUrl { get; init; }
     public int? PageCount { get; init; }
@@ -124,7 +125,7 @@ public static class BulkImportHandler
             try
             {
                 // The same create-only transaction handles both cached matches and resolved catalog rows.
-                var saved = await BookStore.SaveAsync(workId, ownerKey, store, catalog, logger,
+                var saved = await BookStore.SaveAsync(workId, row.EditionId, ownerKey, store, catalog, logger,
                     row.IsOwned ? () =>
                     {
                         var entry = new LibraryEntry { OwnerKey = ownerKey, WorkId = workId, AddedAt = DateTimeOffset.UtcNow };

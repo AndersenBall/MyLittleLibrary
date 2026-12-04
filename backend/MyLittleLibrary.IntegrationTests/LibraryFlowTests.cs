@@ -138,21 +138,21 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api);
-        await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions");
-
-        using var searchResponse = await api.Client.GetAsync($"/api/catalog/search?q={Uri.EscapeDataString(Isbn)}", Ct);
-        var search = Assert.Single((await ReadJsonAsync(searchResponse, HttpStatusCode.OK)).EnumerateArray());
-        Assert.Equal(Isbn, search.GetProperty("editions")[0].GetProperty("isbn13")[0].GetString());
 
         using var alice = await api.Client.PostAsJsonAsync(BooksPath, new
         {
             workId = WorkId,
+            editionId = EditionId,
             coverUrl = "https://example.test/alice.jpg",
             pageCount = 336,
             format = EditionFormat.Print,
             isbn = (string?)null
         }, Ct);
         Assert.Equal(HttpStatusCode.Created, alice.StatusCode);
+        using var searchResponse = await api.Client.GetAsync($"/api/catalog/search?q={Uri.EscapeDataString(Isbn)}", Ct);
+        var search = Assert.Single((await ReadJsonAsync(searchResponse, HttpStatusCode.OK)).EnumerateArray());
+        Assert.Equal(Isbn, search.GetProperty("editions")[0].GetProperty("isbn13")[0].GetString());
+        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
         using var read = await api.Client.PostAsJsonAsync(ReadingPath, new
         {
             workId = WorkId,
@@ -387,6 +387,53 @@ public sealed class LibraryFlowTests
         using var invalidCreate = await api.Client.PostAsJsonAsync(BooksPath, new { pageCount = 1 }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, invalidCreate.StatusCode);
         Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CatalogReadsDoNotWriteAndSavingCommitsOnlyTheSelectedEdition(bool markRead)
+    {
+        await using var api = new ApiScenario($"isbn:{Isbn}");
+        api.Catalog.EditionPages = [[EditionId], ["OL100002M", "OL100006M"]];
+        var client = api.Client; // Start the host and register indexes before comparing database state.
+        var before = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
+        var search = await GetJsonAsync(client, $"/api/catalog/search?q={Isbn}");
+        Assert.Contains(search.EnumerateArray(), work => work.GetProperty("workId").GetString() == WorkId);
+        var first = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions");
+        Assert.Equal(1, first.GetProperty("nextOffset").GetInt32());
+        var second = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions?offset=1");
+        Assert.Equal(2, second.GetProperty("editions").GetArrayLength());
+        var after = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
+        Assert.Equal(0, after.CountOfDocuments);
+        Assert.Equal(before.Indexes.Select(index => index.Name).Order(), after.Indexes.Select(index => index.Name).Order());
+
+        var path = markRead ? ReadingPath : BooksPath;
+        var body = new Dictionary<string, object> { ["workId"] = WorkId, ["editionId"] = EditionId, ["pageCount"] = 336 };
+        if (markRead) body["state"] = ReadingState.Read;
+        using var save = await client.PostAsJsonAsync(path, body, Ct);
+        Assert.Equal(HttpStatusCode.Created, save.StatusCode);
+        var detail = await GetJsonAsync(client, $"{path}/{WorkId}");
+        Assert.Equal(336, detail.GetProperty("pageCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("isbn").ValueKind);
+        using var verify = api.Store.OpenAsyncSession();
+        var edition = Assert.Single(await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct));
+        Assert.Equal((WorkId, EditionId, (int?)300), (edition.WorkId, edition.EditionId, edition.PageCount));
+        Assert.Equal(3, await DocumentCountAsync(api));
+        Assert.Equal(2, api.Catalog.Requests.Count(uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal)));
+        Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == $"/books/{EditionId}.json");
+    }
+
+    [Theory]
+    [InlineData("OL100002M", HttpStatusCode.NotFound)]
+    [InlineData("OL100006M", HttpStatusCode.ServiceUnavailable)]
+    public async Task SelectedEditionMismatchOrOutageLeavesNoCatalogOrPersonalDocuments(string editionId, HttpStatusCode expected)
+    {
+        await using var api = new ApiScenario();
+        using var response = await api.Client.PostAsJsonAsync(BooksPath, new { workId = WorkId, editionId, pageCount = 336 }, Ct);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(0, await DocumentCountAsync(api));
+        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == $"/works/{WorkId}.json");
     }
 
     [Fact]

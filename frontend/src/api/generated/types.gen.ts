@@ -10,6 +10,7 @@ export type AddLibraryBookRequest = {
     format?: EditionFormat | null;
     isbn?: string | null;
     workId: string;
+    editionId?: string | null;
 };
 
 export type BookDetails = {
@@ -43,6 +44,7 @@ export type BulkImportResult = {
 export type BulkImportRow = {
     isbn?: string | null;
     workId?: string | null;
+    editionId?: string | null;
     personalIsbn?: string | null;
     coverUrl?: string | null;
     pageCount?: number | null;
@@ -151,6 +153,7 @@ export type MarkBookAsReadRequest = {
     format?: EditionFormat | null;
     isbn?: string | null;
     workId: string;
+    editionId?: string | null;
     state: ReadingState;
     rating?: number | null;
     reviewComment?: string | null;

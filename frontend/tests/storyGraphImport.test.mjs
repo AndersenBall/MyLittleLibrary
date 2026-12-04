@@ -109,7 +109,7 @@ Remote,Jane Doe,9780140328721,paperback,read,No`);
   assert.deepEqual(calls, ['search:9780140328721']);
   assert.deepEqual(batches, [
     [{ isbn: '9780140328721', state: 'Read', isOwned: false, format: 'Print' }],
-    [{ isbn: '9780140328721', workId: 'remote-work', state: 'Read', isOwned: false, format: 'Print', pageCount: 300, coverUrl: 'https://catalog.example/cover.jpg' }],
+    [{ isbn: '9780140328721', workId: 'remote-work', editionId: 'edition-9780140328721', state: 'Read', isOwned: false, format: 'Print', pageCount: 300, coverUrl: 'https://catalog.example/cover.jpg' }],
   ]);
   assert.equal('personalIsbn' in batches[0][0], false);
   assert.equal('personalIsbn' in batches[1][0], false);
