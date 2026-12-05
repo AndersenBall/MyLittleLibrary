@@ -8,9 +8,9 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
-  const open = query !== null && options.length > 0;
   const normalize = (text: string) => text.replace(/[\s-]/g, '').toUpperCase();
   const matches = options.filter(option => normalize(option).includes(normalize(query ?? '')));
+  const open = query !== null && matches.length > 0;
   function show(filter: string) { setQuery(filter); setActive(-1); }
   function choose(option: string) {
     onChange(option, input.current!);
@@ -26,7 +26,7 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
         role={options.length ? 'combobox' : undefined} aria-autocomplete={options.length ? 'list' : undefined}
         aria-expanded={options.length ? open : undefined} aria-controls={open ? `${id}-options` : undefined}
         aria-activedescendant={open && matches[active] ? `${id}-option-${active}` : undefined}
-        onClick={() => { if (!open && options.length) show(''); }}
+        onClick={() => { if (!open && options.length) show(value); }}
         onChange={event => { onChange(event.currentTarget.value, event.currentTarget); show(event.currentTarget.value); }}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -40,7 +40,7 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!open) { setQuery(''); setActive(event.key === 'ArrowDown' ? 0 : options.length - 1); }
-            else if (matches.length) {
+            else {
               const next = event.key === 'ArrowDown' ? Math.min(active + 1, matches.length - 1) : active <= 0 ? matches.length - 1 : active - 1;
               setActive(next);
               document.getElementById(`${id}-option-${next}`)?.scrollIntoView({ block: 'nearest' });
@@ -59,7 +59,6 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
     {open && <ul id={`${id}-options`} className="editable-dropdown-menu" role="listbox" aria-label={`${label} suggestions`}>
       {matches.map((option, index) => <li key={option} id={`${id}-option-${index}`} role="option" aria-selected={index === active}
         onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}>{option}</li>)}
-      {!matches.length && <li role="presentation">No matching suggestions. Keep typing to enter your own.</li>}
     </ul>}
   </div>;
 }
