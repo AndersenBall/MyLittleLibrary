@@ -106,16 +106,20 @@ public sealed class BulkImportTests
     }
 
     [Fact]
-    public async Task ResolvedCatalogRowCommitsColdWorkAndBothCopiesAndReimportPreservesEdits()
+    public async Task ResolvedCatalogRowCommitsAllEditionsAndBothCopiesAndReimportPreservesEdits()
     {
         await using var api = new ApiScenario();
-        api.Catalog.FailEditionOffset = 0;
+        api.Catalog.EditionPages = [["OL100001M"], ["OL100004M"]];
+        api.Catalog.FailEditionOffset = 1;
         BulkImportRow row = new()
         {
             WorkId = ColdWork, EditionId = "OL100001M", Isbn = "storygraph-uid", IsOwned = true, State = ReadingState.Read,
             PageCount = 336, Format = EditionFormat.Audiobook, CoverUrl = "https://example.test/cover.jpg", Rating = 4.5m,
             StartDate = new(2024, 6, 1), FinishDate = new(2024, 6, 10),
         };
+        Assert.Equal("failed", Assert.Single(await ImportAsync(api.Client, [row])).Status);
+        Assert.Equal(0, (await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct)).CountOfDocuments);
+        api.Catalog.FailEditionOffset = null;
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(api.Client, [row])).Status);
         var shelf = await GetAsync<BookDetails>(api.Client, $"{BooksPath}/{ColdWork}");
         var history = await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{ColdWork}");
@@ -127,9 +131,11 @@ public sealed class BulkImportTests
         Assert.Equal((row.Rating, row.StartDate, row.FinishDate), (history.Rating, history.StartDate, history.FinishDate));
         using (var verify = api.Store.OpenAsyncSession())
         {
-            var edition = Assert.Single(await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct));
-            Assert.Equal(row.EditionId, edition.EditionId);
+            var editions = await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct);
+            Assert.Equal(2, editions.Count());
+            var edition = Assert.Single(editions, edition => edition.EditionId == row.EditionId);
             Assert.Equal(300, edition.PageCount);
+            Assert.Contains(editions, edition => edition.EditionId == "OL100004M" && edition.WorkId == ColdWork);
         }
         using var edit = await api.Client.PutAsJsonAsync($"{BooksPath}/{ColdWork}/copy", new { pageCount = 340 }, Ct);
         Assert.True(edit.IsSuccessStatusCode);
@@ -137,8 +143,8 @@ public sealed class BulkImportTests
         Assert.Equal("existing", Assert.Single(await ImportAsync(api.Client, [changed])).Status);
         Assert.Equal(340, (await GetAsync<BookDetails>(api.Client, $"{BooksPath}/{ColdWork}")).PageCount);
         Assert.Equal(336, (await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{ColdWork}")).PageCount);
-        Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
-        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal));
+        Assert.Equal(2, api.Catalog.Requests.Count(uri => uri.AbsolutePath == "/search.json"));
+        Assert.Equal(4, api.Catalog.Requests.Count(uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -240,7 +246,10 @@ public sealed class BulkImportTests
         }
     }
 
-    private static LibraryBook Work(string id) => new() { WorkId = id, Title = id, Authors = ["Author"], Subjects = [], Series = [] };
+    private static LibraryBook Work(string id) => new()
+    {
+        WorkId = id, Title = id, Authors = ["Author"], Subjects = [], Series = [], EditionsImported = true
+    };
 
     private static LibraryEdition Edition(string id, string workId, string[] isbn13, string[] isbn10, int? pages, EditionFormat format) => new()
     {

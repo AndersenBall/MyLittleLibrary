@@ -139,7 +139,8 @@ public sealed class StatsTests
                 Authors = ["Author"],
                 Subjects = [],
                 Series = [],
-                Genres = genres
+                Genres = genres,
+                EditionsImported = true
             }, LibraryBook.DocumentId(workId), Ct);
         }
         await session.SaveChangesAsync(Ct);

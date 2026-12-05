@@ -86,6 +86,26 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         return LibraryEdition.From(ReadEdition(editionId, doc), workId);
     }
 
+    internal async Task<Dictionary<string, LibraryEdition>> FetchAllEditionsAsync(string workId, CancellationToken ct)
+    {
+        var editions = new Dictionary<string, LibraryEdition>(StringComparer.Ordinal);
+        int? total = null;
+        for (var offset = 0; total is null || offset < total;)
+        {
+            var (count, page, _) = await FetchEditionPageAsync(workId, offset, limit: 100, ct, importing: true)
+                ?? throw new CatalogUnavailableException();
+            if (total is not null && count != total) throw new CatalogUnavailableException();
+            total = count;
+            foreach (var edition in page)
+            {
+                if (!editions.TryAdd(LibraryEdition.DocumentId(edition.EditionId), LibraryEdition.From(edition, workId)))
+                    throw new CatalogUnavailableException();
+            }
+            offset += page.Length;
+        }
+        return editions;
+    }
+
     internal async Task<string[]?> FetchGenresAsync(string workId, CancellationToken ct)
     {
         using var details = await GetAsync($"works/{workId}.json", ct);
@@ -131,7 +151,8 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     }
 
 
-    private async Task<(int Total, CatalogEdition[] Editions, HashSet<string> EnglishIds)?> FetchEditionPageAsync(string workId, int offset, int limit, CancellationToken ct)
+    private async Task<(int Total, CatalogEdition[] Editions, HashSet<string> EnglishIds)?> FetchEditionPageAsync(
+        string workId, int offset, int limit, CancellationToken ct, bool importing = false)
     {
         using var response = await GetAsync($"works/{workId}/editions.json?limit={limit}&offset={offset}", ct);
         if (response is null) return null;
@@ -148,8 +169,9 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             if (ReadKey(doc, "/books/", EditionIdPattern()) is not { } id || editions.ContainsKey(id))
                 throw new CatalogUnavailableException();
             var relatedWorks = Array(doc, "works").Select(related => Text(related, "key")).OfType<string>().ToArray();
-            if ((relatedWorks.Length == 0 || relatedWorks.Contains($"/works/{workId}", StringComparer.Ordinal)) &&
-                Array(doc, "languages").Any(language => Text(language, "key") == "/languages/eng"))
+            var belongsToWork = relatedWorks.Length == 0 || relatedWorks.Contains($"/works/{workId}", StringComparer.Ordinal);
+            if (importing && !belongsToWork) throw new CatalogUnavailableException();
+            if (belongsToWork && Array(doc, "languages").Any(language => Text(language, "key") == "/languages/eng"))
                 englishIds.Add(id);
             editions.Add(id, ReadEdition(id, doc));
         }

@@ -19,7 +19,7 @@ public sealed class GenreTimeoutTests
 
         using var response = await PostAsync(api, markRead, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(2, await DocumentCountAsync(api));
+        Assert.Equal(4, await DocumentCountAsync(api));
         if (!markRead) Assert.Single(await ShelfAsync(api));
 
         await api.Catalog.GenreLookupStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
@@ -77,7 +77,7 @@ public sealed class GenreTimeoutTests
             var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), TestContext.Current.CancellationToken);
             return work is not null && work.Genres is null;
         }, expected: true);
-        Assert.Equal(2, await DocumentCountAsync(api));
+        Assert.Equal(4, await DocumentCountAsync(api));
     }
 
     [Theory]

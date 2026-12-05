@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Session;
 using Raven.Client.Exceptions;
 
 internal static class BookStore
@@ -26,10 +27,12 @@ internal static class BookStore
             throw new BookWriteException("A valid Open Library edition ID is required when choosing an edition.", 400);
 
         LibraryBook? importedWork = null;
+        Dictionary<string, LibraryEdition>? importedEditions = null;
         LibraryEdition? importedEdition = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             using var session = store.OpenAsyncSession();
+            session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
             var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
             var shelf = createShelf is null
                 ? null
@@ -38,7 +41,8 @@ internal static class BookStore
                 ? null
                 : await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
 
-            if (work is not null && (createShelf is null || shelf is not null) && (createHistory is null || history is not null))
+            if (work is { EditionsImported: true } &&
+                (createShelf is null || shelf is not null) && (createHistory is null || history is not null))
                 return (work, shelf, history, false, false);
 
             var workCreated = false;
@@ -53,16 +57,33 @@ internal static class BookStore
                 workCreated = true;
             }
 
-            if (editionId is not null)
+            var selectedId = editionId is null ? null : LibraryEdition.DocumentId(editionId);
+            var selectedInImport = false;
+            if (workCreated || !work.EditionsImported)
             {
-                var id = LibraryEdition.DocumentId(editionId);
-                var edition = await session.LoadAsync<LibraryEdition>(id, ct);
+                importedEditions ??= await LoadAllEditionsAsync(workId, catalog, ct);
+                var existing = await session.LoadAsync<LibraryEdition>(importedEditions.Keys, ct);
+                foreach (var (id, edition) in importedEditions)
+                {
+                    if (existing[id] is not { } savedEdition)
+                        await session.StoreAsync(edition, string.Empty, id, ct);
+                    else if (savedEdition.WorkId != workId)
+                        throw new BookWriteException("An Open Library edition is already stored for a different work.", 409);
+                }
+                selectedInImport = selectedId is not null && importedEditions.ContainsKey(selectedId);
+                work.EditionsImported = true;
+            }
+
+            if (selectedId is not null && editionId is not null && !selectedInImport)
+            {
+                var edition = await session.LoadAsync<LibraryEdition>(selectedId, ct);
                 if (edition is not null && edition.WorkId != workId)
                     throw new BookWriteException("This edition does not belong to the selected work.", 404);
                 if (edition is null)
                 {
+                    // A selected edition can be newer than the work's cached edition list.
                     importedEdition ??= await LoadEditionAsync(workId, editionId, catalog, ct);
-                    await session.StoreAsync(importedEdition, string.Empty, id, ct);
+                    await session.StoreAsync(importedEdition, string.Empty, selectedId, ct);
                 }
             }
             if (createShelf is not null && shelf is null)
@@ -88,7 +109,7 @@ internal static class BookStore
             }
             catch (ConcurrencyException)
             {
-                // Reopen the session and return the winning create-only documents on the next attempt.
+                // Reload winning documents before retrying; retain the fetched catalog pages.
             }
         }
 
@@ -114,6 +135,19 @@ internal static class BookStore
         {
             return await catalog.FetchEditionAsync(workId, editionId, ct)
                 ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
+        }
+        catch (CatalogUnavailableException ex)
+        {
+            throw new BookWriteException(ex.Message, 503);
+        }
+    }
+
+    private static async Task<Dictionary<string, LibraryEdition>> LoadAllEditionsAsync(
+        string workId, OpenLibraryClient catalog, CancellationToken ct)
+    {
+        try
+        {
+            return await catalog.FetchAllEditionsAsync(workId, ct);
         }
         catch (CatalogUnavailableException ex)
         {

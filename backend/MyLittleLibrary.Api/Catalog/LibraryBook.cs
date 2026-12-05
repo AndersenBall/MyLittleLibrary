@@ -10,6 +10,8 @@ public sealed class LibraryBook
     public required string[] Series { get; init; }
     public int? FirstPublicationYear { get; init; }
     public string? Description { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool EditionsImported { get; set; }
 
     public static string DocumentId(string workId) => "LibraryBooks/" + workId;
     public static bool IsValidWorkId(string workId) => Regex.IsMatch(workId, "\\AOL[0-9]{1,15}W\\z", RegexOptions.CultureInvariant);

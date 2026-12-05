@@ -18,7 +18,7 @@ public sealed class LibraryFlowTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ColdWorkOnlyShelfAndHistoryCreatesAreIndependentAndDoNotFetchEditions()
+    public async Task ColdWorkOnlySaveImportsEditionsAndShelfAndHistoryStayIndependent()
     {
         await using var api = new ApiScenario(Title);
 
@@ -67,7 +67,8 @@ public sealed class LibraryFlowTests
         Assert.Equal(HttpStatusCode.OK, historyRetry.StatusCode);
 
         Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
-        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath.Contains("/editions", StringComparison.Ordinal));
+        Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal));
+        Assert.Equal(5, await DocumentCountAsync(api));
 
         var shelfItem = Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
         Assert.Equal(WorkId, shelfItem.GetProperty("workId").GetString());
@@ -392,10 +393,10 @@ public sealed class LibraryFlowTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CatalogReadsDoNotWriteAndSavingCommitsOnlyTheSelectedEdition(bool markRead)
+    public async Task CatalogReadsDoNotWriteAndSavingCommitsEveryEdition(bool markRead)
     {
         await using var api = new ApiScenario($"isbn:{Isbn}");
-        api.Catalog.EditionPages = [[EditionId], ["OL100002M", "OL100006M"]];
+        api.Catalog.EditionPages = [[EditionId], ["OL100002M", "OL100004M", "OL100008M"]];
         var client = api.Client; // Start the host and register indexes before comparing database state.
         var before = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
         var search = await GetJsonAsync(client, $"/api/catalog/search?q={Isbn}");
@@ -403,7 +404,7 @@ public sealed class LibraryFlowTests
         var first = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions");
         Assert.Equal(1, first.GetProperty("nextOffset").GetInt32());
         var second = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions?offset=1");
-        Assert.Equal(2, second.GetProperty("editions").GetArrayLength());
+        Assert.Equal("OL100002M", Assert.Single(second.GetProperty("editions").EnumerateArray()).GetProperty("editionId").GetString());
         var after = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
         Assert.Equal(0, after.CountOfDocuments);
         Assert.Equal(before.Indexes.Select(index => index.Name).Order(), after.Indexes.Select(index => index.Name).Order());
@@ -417,11 +418,22 @@ public sealed class LibraryFlowTests
         Assert.Equal(336, detail.GetProperty("pageCount").GetInt32());
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("isbn").ValueKind);
         using var verify = api.Store.OpenAsyncSession();
-        var edition = Assert.Single(await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct));
+        var editions = await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct);
+        Assert.Equal([EditionId, "OL100002M", "OL100004M", "OL100008M"], editions.Select(e => e.EditionId).Order(StringComparer.Ordinal));
+        Assert.All(editions, e => Assert.Equal(WorkId, e.WorkId));
+        var edition = Assert.Single(editions, e => e.EditionId == EditionId);
         Assert.Equal((WorkId, EditionId, (int?)300), (edition.WorkId, edition.EditionId, edition.PageCount));
-        Assert.Equal(3, await DocumentCountAsync(api));
-        Assert.Equal(2, api.Catalog.Requests.Count(uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal)));
-        Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == $"/books/{EditionId}.json");
+        var work = await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct);
+        Assert.True(work.EditionsImported);
+        Assert.False(detail.GetProperty("work").TryGetProperty("editionsImported", out _));
+
+        using var repeat = await client.PostAsJsonAsync(path, body, Ct);
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        Assert.Equal(6, await DocumentCountAsync(api));
+        Assert.Equal(["?limit=100&offset=0", "?limit=100&offset=1"], api.Catalog.Requests
+            .Where(uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal) && uri.Query.Contains("limit=100", StringComparison.Ordinal))
+            .Select(uri => uri.Query));
+        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath.StartsWith("/books/", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -430,10 +442,57 @@ public sealed class LibraryFlowTests
     public async Task SelectedEditionMismatchOrOutageLeavesNoCatalogOrPersonalDocuments(string editionId, HttpStatusCode expected)
     {
         await using var api = new ApiScenario();
+        api.Catalog.EditionPages = [[EditionId]];
         using var response = await api.Client.PostAsJsonAsync(BooksPath, new { workId = WorkId, editionId, pageCount = 336 }, Ct);
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(0, await DocumentCountAsync(api));
         Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == $"/works/{WorkId}.json");
+    }
+
+    [Fact]
+    public async Task FailedLaterEditionPageLeavesNoDocumentsOnAColdSave()
+    {
+        await using var api = new ApiScenario();
+        api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
+        api.Catalog.FailEditionOffset = 1;
+
+        using var response = await CreateShelfResponseAsync(api.Client, null, null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains(api.Catalog.Requests, uri => uri.Query == "?limit=100&offset=1");
+        Assert.Equal(0, await DocumentCountAsync(api));
+    }
+
+    [Fact]
+    public async Task LegacyPartialWorkIsCompletedOnSaveWithoutReplacingCatalogRecords()
+    {
+        await using var api = new ApiScenario();
+        await SeedWorkAsync(api, editionsImported: false);
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            await seed.StoreAsync(new LibraryEdition
+            {
+                WorkId = WorkId, EditionId = EditionId, Title = "Stored title", Isbn13 = [Isbn], Isbn10 = [], Publishers = []
+            }, LibraryEdition.DocumentId(EditionId), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+        api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
+        api.Catalog.FailEditionOffset = 1;
+        using var failed = await CreateShelfResponseAsync(api.Client, null, null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        using (var verify = api.Store.OpenAsyncSession())
+        {
+            Assert.False((await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct)).EditionsImported);
+            Assert.Equal(2, await DocumentCountAsync(api));
+        }
+
+        api.Catalog.FailEditionOffset = null;
+        await CreateShelfAsync(api.Client, null, null, null, null);
+        using var completed = api.Store.OpenAsyncSession();
+        Assert.True((await completed.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct)).EditionsImported);
+        Assert.Equal("Stored title", (await completed.LoadAsync<LibraryEdition>(LibraryEdition.DocumentId(EditionId), Ct)).Title);
+        Assert.NotNull(await completed.LoadAsync<LibraryEdition>(LibraryEdition.DocumentId("OL100004M"), Ct));
+        Assert.Equal(4, await DocumentCountAsync(api));
+        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
     }
 
     [Theory]
@@ -485,7 +544,7 @@ public sealed class LibraryFlowTests
         Assert.Equal(0, await DocumentCountAsync(api));
     }
 
-    private static async Task SeedWorkAsync(ApiScenario api)
+    private static async Task SeedWorkAsync(ApiScenario api, bool editionsImported = true)
     {
         using var session = api.Store.OpenAsyncSession();
         await session.StoreAsync(new LibraryBook
@@ -496,7 +555,8 @@ public sealed class LibraryFlowTests
             Subjects = ["Fantasy"],
             Series = ["Middle-earth"],
             FirstPublicationYear = 1937,
-            Description = "A description of the work."
+            Description = "A description of the work.",
+            EditionsImported = editionsImported
         }, LibraryBook.DocumentId(WorkId), Ct);
         await session.SaveChangesAsync(Ct);
     }
