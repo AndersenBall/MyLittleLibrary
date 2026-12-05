@@ -5,6 +5,7 @@ public sealed record CatalogWork(
     int? FirstPublicationYear,
     CatalogEdition[] Editions)
 {
+    public bool UsesStoredEditions { get; init; }
     public required bool InLibrary { get; init; }
     public required ReadingState? ReadingState { get; init; }
 }

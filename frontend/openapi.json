@@ -1148,6 +1148,7 @@
           "inLibrary",
           "readingState",
           "title",
+          "usesStoredEditions",
           "workId"
         ],
         "type": "object",
@@ -1174,6 +1175,9 @@
             "items": {
               "$ref": "#/components/schemas/CatalogEdition"
             }
+          },
+          "usesStoredEditions": {
+            "type": "boolean"
           },
           "inLibrary": {
             "type": "boolean"

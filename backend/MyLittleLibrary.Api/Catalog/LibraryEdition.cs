@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Raven.Client.Documents.Indexes;
 
 [JsonConverter(typeof(EditionFormatJsonConverter))]
 public enum EditionFormat { Print, Ebook, Audiobook }
@@ -40,4 +41,9 @@ public sealed class LibraryEdition
         CoverUrl = edition.CoverUrl,
         Description = edition.Description
     };
+}
+
+internal sealed class LibraryEditionsByWork : AbstractIndexCreationTask<LibraryEdition>
+{
+    public LibraryEditionsByWork() => Map = editions => from edition in editions select new { edition.WorkId };
 }

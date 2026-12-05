@@ -12,15 +12,18 @@ public static class CatalogHandler
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Enter a title, author, or ISBN (up to 200 characters)."] });
 
         CatalogWork[] works;
+        var isbn = Isbn.Normalize(query);
         try
         {
-            works = Isbn.Normalize(query) is { } isbn ? await FindStoredWorks(isbn, store, ct) : [];
+            works = isbn is not null ? await FindStoredWorks(isbn, store, ct) : [];
             if (works.Length == 0) works = await catalog.SearchAsync(query, ct);
         }
         catch (CatalogUnavailableException ex)
         {
             return TypedResults.Problem(title: ex.Message, statusCode: 503);
         }
+
+        if (isbn is null && works.Length > 0) works = await UseStoredEditionsAsync(works, store, ct);
 
         var states = await LoadWorkStatesAsync(works.Select(work => work.WorkId), user, store, ct);
         return TypedResults.Ok(works.Select(work =>
@@ -47,6 +50,23 @@ public static class CatalogHandler
         var states = await LoadWorkStatesAsync([workId], user, store, ct);
         var state = states[workId];
         return TypedResults.Ok(page with { InLibrary = state.InLibrary, ReadingState = state.State });
+    }
+
+    private static async Task<CatalogWork[]> UseStoredEditionsAsync(CatalogWork[] works, IDocumentStore store, CancellationToken ct)
+    {
+        using var session = store.OpenAsyncSession();
+        var storedWorks = await session.LoadAsync<LibraryBook>(works.Select(work => LibraryBook.DocumentId(work.WorkId)).Distinct(), ct);
+        var storedIds = storedWorks.Values.OfType<LibraryBook>().Select(work => work.WorkId).ToHashSet(StringComparer.Ordinal);
+        if (storedIds.Count == 0) return works;
+
+        var editions = await session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByWork>()
+            .WhereIn(nameof(LibraryEdition.WorkId), storedIds)
+            .WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
+        var byWork = editions.OrderBy(edition => edition.EditionId, StringComparer.Ordinal)
+            .ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
+        return works.Select(work => storedIds.Contains(work.WorkId)
+            ? work with { Editions = byWork[work.WorkId].ToArray(), UsesStoredEditions = true }
+            : work).ToArray();
     }
 
     private static async Task<CatalogWork[]> FindStoredWorks(string isbn, IDocumentStore store, CancellationToken ct)

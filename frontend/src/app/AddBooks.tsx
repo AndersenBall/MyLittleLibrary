@@ -11,7 +11,7 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
   const exact = initialWork.editions.find(edition => [...edition.isbn13, ...edition.isbn10].includes(isbn));
   const [selectedId, setSelectedId] = useState(exact?.editionId ?? '');
   const [editions, setEditions] = useState(initialWork.editions);
-  const [offset, setOffset] = useState<number | null>(0);
+  const [offset, setOffset] = useState<number | null>(initialWork.usesStoredEditions ? null : 0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [action, setAction] = useState<'library' | 'reading'>();
