@@ -17,6 +17,64 @@ public sealed class LibraryFlowTests
     private const string Author = "J. R. R. Tolkien";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(Title)]
+    [InlineData(Author)]
+    public async Task TextSearchReturnsAllStoredOptionsByExactWorkIdForAnotherReader(string query)
+    {
+        await using var api = new ApiScenario(query);
+        api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
+        await CreateShelfAsync(api.Client, "https://example.test/personal.jpg", 999, null, null);
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            // Same title and author, but not the work ID returned by the provider.
+            await seed.StoreAsync(new LibraryBook
+            {
+                WorkId = "OL654W", Title = Title, Authors = [Author], Subjects = [], Series = []
+            }, LibraryBook.DocumentId("OL654W"), Ct);
+            await seed.StoreAsync(new LibraryEdition
+            {
+                WorkId = "OL654W", EditionId = "OL654M", Title = Title, Publishers = [], Isbn10 = [], Isbn13 = [], PageCount = 654
+            }, LibraryEdition.DocumentId("OL654M"), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+        var before = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
+
+        using var other = api.CreateClient("another reader");
+        var results = (await GetJsonAsync(other, $"/api/catalog/search?q={Uri.EscapeDataString(query)}")).EnumerateArray().ToArray();
+        var cached = Assert.Single(results, work => work.GetProperty("workId").GetString() == WorkId);
+        Assert.True(cached.GetProperty("usesStoredEditions").GetBoolean());
+        Assert.False(cached.GetProperty("inLibrary").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, cached.GetProperty("readingState").ValueKind);
+        var editions = cached.GetProperty("editions").EnumerateArray().ToArray();
+        Assert.Equal([EditionId, "OL100004M"], editions.Select(edition => edition.GetProperty("editionId").GetString()));
+        Assert.Equal(300, editions[0].GetProperty("pageCount").GetInt32());
+        Assert.Equal("https://covers.openlibrary.org/b/id/1234-M.jpg?default=false", editions[0].GetProperty("coverUrl").GetString());
+        Assert.Equal(Isbn, editions[0].GetProperty("isbn13")[0].GetString());
+        Assert.False(Assert.Single(results, work => work.GetProperty("workId").GetString() == "OL10001W")
+            .GetProperty("usesStoredEditions").GetBoolean());
+        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal) && uri.Query.Contains("limit=25"));
+
+        var after = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
+        Assert.Equal(before.CountOfDocuments, after.CountOfDocuments);
+        Assert.Equal(before.Indexes.Select(index => index.Name).Order(), after.Indexes.Select(index => index.Name).Order());
+    }
+
+    [Fact]
+    public async Task UnstoredTextSearchKeepsOpenLibraryEditionSuggestionsAndPaging()
+    {
+        await using var api = new ApiScenario(Title);
+        api.Catalog.EditionPages = [[EditionId], ["OL100002M"]];
+        var results = await GetJsonAsync(api.Client, $"/api/catalog/search?q={Uri.EscapeDataString(Title)}");
+        var work = Assert.Single(results.EnumerateArray(), result => result.GetProperty("workId").GetString() == WorkId);
+        Assert.False(work.GetProperty("usesStoredEditions").GetBoolean());
+        Assert.Equal(2, work.GetProperty("editions").GetArrayLength());
+        var page = await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions");
+        Assert.Equal(1, page.GetProperty("nextOffset").GetInt32());
+        Assert.Equal(300, Assert.Single(page.GetProperty("editions").EnumerateArray()).GetProperty("pageCount").GetInt32());
+        Assert.Equal(0, await DocumentCountAsync(api));
+    }
+
     [Fact]
     public async Task ColdWorkOnlySaveImportsEditionsAndShelfAndHistoryStayIndependent()
     {

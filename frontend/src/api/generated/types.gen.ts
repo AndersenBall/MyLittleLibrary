@@ -82,6 +82,7 @@ export type CatalogWork = {
     authors: Array<string>;
     firstPublicationYear?: number | null;
     editions: Array<CatalogEdition>;
+    usesStoredEditions: boolean;
     inLibrary: boolean;
     readingState: ReadingState | null;
 };

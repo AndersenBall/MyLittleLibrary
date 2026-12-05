@@ -42,6 +42,7 @@ internal sealed class RavenDatabaseInitializer(IDocumentStore store) : IHostedSe
             {
                 await store.Maintenance.SendAsync(new GetStatisticsOperation(), cancellationToken);
                 await new LibraryEditionsByIsbn().ExecuteAsync(store, token: cancellationToken);
+                await new LibraryEditionsByWork().ExecuteAsync(store, token: cancellationToken);
                 return;
             }
             catch (DatabaseDoesNotExistException)
