@@ -12,10 +12,11 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
 }) {
   const id = useId();
   const [originalCover] = useState(value.coverUrl);
+  const [pageText, setPageText] = useState(() => value.pageCount?.toString() ?? '');
   const covers = [...new Set([originalCover, ...suggestions.map(edition => edition.coverUrl)]
     .filter((url): url is string => !!url))];
   const pages = [...new Set(suggestions.flatMap(edition => edition.pageCount == null ? [] : [edition.pageCount]))].sort((a, b) => a - b);
-  const isbns = [...new Set(suggestions.flatMap(edition => edition.isbn13.length > 0 ? edition.isbn13 : edition.isbn10))];
+  const isbns = [...new Set(suggestions.flatMap(edition => [...edition.isbn13, ...edition.isbn10]))];
   return <fieldset className="copy-fields" disabled={disabled}>
     <legend>Copy details (optional)</legend>
     {covers.length ? <div className="copy-cover-options" role="group" aria-label="Cover picture">
@@ -29,9 +30,16 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
         onClick={() => onChange({ ...value, coverUrl: null })}>No cover{!value.coverUrl ? ' · Selected' : ''}</button>
     </div> : <p>No cover available.</p>}
     <label className="review-field">Page count
-      <input type="number" min="1" max="2147483647" step="1" value={value.pageCount ?? ''}
-        list={pages.length ? `${id}-pages` : undefined} placeholder={pages.length ? 'Choose or enter a page count' : undefined}
-        onChange={event => onChange({ ...value, pageCount: Number.isNaN(event.currentTarget.valueAsNumber) ? null : event.currentTarget.valueAsNumber })} />
+      <input type="text" inputMode="numeric" autoComplete="off" pattern="[0-9]+" value={pageText}
+        list={pages.length ? `${id}-pages` : undefined} placeholder={pages.length ? 'Find or enter a page count' : undefined}
+        onChange={({ currentTarget }) => {
+          const text = currentTarget.value;
+          const count = Number(text);
+          const valid = /^[0-9]+$/.test(text) && count > 0 && count <= 2_147_483_647;
+          currentTarget.setCustomValidity(!text || valid ? '' : 'Enter a positive whole number up to 2,147,483,647.');
+          setPageText(text);
+          onChange({ ...value, pageCount: valid ? count : null });
+        }} />
     </label>
     {pages.length > 0 && <datalist id={`${id}-pages`}>
       {pages.map(pageCount => <option key={pageCount} value={pageCount} />)}
@@ -42,7 +50,8 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
       </select>
     </label>
     <label className="review-field">ISBN
-      <input value={value.isbn ?? ''} maxLength={32} list={isbns.length ? `${id}-isbns` : undefined}
+      <input value={value.isbn ?? ''} autoComplete="off" maxLength={32} list={isbns.length ? `${id}-isbns` : undefined}
+        placeholder={isbns.length ? 'Find or enter an ISBN' : undefined}
         onChange={event => onChange({ ...value, isbn: event.currentTarget.value || null })} />
     </label>
     <datalist id={`${id}-isbns`}>{isbns.map(isbn => <option key={isbn} value={isbn} />)}</datalist>
