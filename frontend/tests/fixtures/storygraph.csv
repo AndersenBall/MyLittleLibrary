@@ -3,14 +3,14 @@ Title,Authors,ISBN/UID,Format,Read Status,Star Rating,Review,Owned?
 Second line",Yes
 Different ISBN for the same edition,,0140328726,paperback,read,4,,Yes
 Audio example,,9780061120084,audio,read,5,,Yes
-Missing ISBN,, ,hardcover,read,5,,Yes
-StoryGraph UID,,B000FAKE00,digital,read,5,,Yes
-Incorrect checksum,,9780061120085,hardcover,read,5,,Yes
+Missing ISBN,Sample Reader, ,hardcover,read,5,,Yes
+StoryGraph UID,Sample Reader,B000FAKE00,digital,read,5,,No
+Incorrect checksum,Sample Reader,9780061120085,hardcover,read,5,,Yes
 Already in library,,9780439064873,hardcover,read,5,,Yes
 Unknown ISBN,,9780544003415,digital,read,1,,Yes
 Looking for a later page,,9780307474278,paperback,to-read,,,Yes
 Unrated,,9780451524935,hardcover,read,,,Yes
 Quarter-star rating,,9780141439518,hardcover,read,3.75,,Yes
-Add fails,,9780140449136,hardcover,read,2,,Yes
-Save reading status fails,,9780679783268,hardcover,read,4,,Yes
+Transactional row fails,,9780140449136,hardcover,read,2,,Yes
+Later row after failed transaction,,9780679783268,hardcover,read,4,,Yes
 Already read but not in library,,9780743273565,paperback,read,3,,Yes

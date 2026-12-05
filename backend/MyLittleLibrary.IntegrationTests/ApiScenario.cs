@@ -175,6 +175,11 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
         return uri.AbsolutePath switch
         {
             "/search.json" => Search(uri),
+            "/books/OL100001M.json" when uri.Query.Length == 0 => Json(HobbitEdition),
+            "/books/OL100002M.json" when uri.Query.Length == 0 => Json("""
+                { "key": "/books/OL100002M", "title": "A different work", "works": [{ "key": "/works/OL10001W" }] }
+                """),
+            "/books/OL100006M.json" when uri.Query.Length == 0 => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             "/works/OL10000W.json" when uri.Query.Length == 0 => Work(),
             "/tags/OL169T.json" when uri.Query.Length == 0 => Tag(uri, "Fantasy"),
             "/tags/OL174T.json" when uri.Query.Length == 0 => IncludeRedirectGenres

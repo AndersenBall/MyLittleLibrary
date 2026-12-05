@@ -12,14 +12,22 @@ public static class CatalogHandler
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Enter a title, author, or ISBN (up to 200 characters)."] });
 
         CatalogWork[] works;
-        try { works = await catalog.SearchAsync(query, ct); }
+        try
+        {
+            works = Isbn.Normalize(query) is { } isbn ? await FindStoredWorks(isbn, store, ct) : [];
+            if (works.Length == 0) works = await catalog.SearchAsync(query, ct);
+        }
         catch (CatalogUnavailableException ex)
         {
             return TypedResults.Problem(title: ex.Message, statusCode: 503);
         }
 
-        var states = await LoadEditionsAsync(works.SelectMany(w => w.Editions), user, store, ct);
-        return TypedResults.Ok(works.Select(w => w with { Editions = MarkEditionStates(w.Editions, states) }).ToArray());
+        var states = await LoadWorkStatesAsync(works.Select(work => work.WorkId), user, store, ct);
+        return TypedResults.Ok(works.Select(work =>
+        {
+            var state = states[work.WorkId];
+            return work with { InLibrary = state.InLibrary, ReadingState = state.State };
+        }).ToArray());
     }
 
     public static async Task<Results<Ok<CatalogEditionPage>, ProblemHttpResult>> GetCatalogEditions(
@@ -36,23 +44,41 @@ public static class CatalogHandler
             return TypedResults.Problem(title: ex.Message, statusCode: 503);
         }
         if (page is null) return TypedResults.Problem("Open Library could not find this work.", statusCode: 404);
-        var states = await LoadEditionsAsync(page.Editions, user, store, ct);
-        return TypedResults.Ok(page with { Editions = MarkEditionStates(page.Editions, states) });
+        var states = await LoadWorkStatesAsync([workId], user, store, ct);
+        var state = states[workId];
+        return TypedResults.Ok(page with { InLibrary = state.InLibrary, ReadingState = state.State });
     }
 
-    private static async Task<Dictionary<string, (bool Added, ReadingState? State)>> LoadEditionsAsync(IEnumerable<CatalogEdition> editions,
-        ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    private static async Task<CatalogWork[]> FindStoredWorks(string isbn, IDocumentStore store, CancellationToken ct)
     {
-        var ids = editions.Select(e => e.EditionId).Distinct().ToArray();
+        using var session = store.OpenAsyncSession();
+        var editions = await Isbn.FindEditionsAsync(session, [isbn], ct);
+        if (editions.Count == 0) return [];
+        var byWork = editions.GroupBy(edition => edition.WorkId, StringComparer.Ordinal).ToArray();
+        var works = await session.LoadAsync<LibraryBook>(byWork.Select(group => LibraryBook.DocumentId(group.Key)), ct);
+        return byWork.Select(group =>
+        {
+            if (works.GetValueOrDefault(LibraryBook.DocumentId(group.Key)) is not { } work) return null;
+            return new CatalogWork(work.WorkId, work.Title, work.Authors, work.FirstPublicationYear,
+                group.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).Select(edition => edition.ToSuggestion()).ToArray())
+            { InLibrary = false, ReadingState = null };
+        }).OfType<CatalogWork>().OrderBy(work => work.Title, StringComparer.OrdinalIgnoreCase).ThenBy(work => work.WorkId, StringComparer.Ordinal).ToArray();
+    }
+
+    private static async Task<Dictionary<string, (bool InLibrary, ReadingState? State)>> LoadWorkStatesAsync(
+        IEnumerable<string> workIds, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    {
+        var ids = workIds.Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length == 0) return [];
+
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         using var session = store.OpenAsyncSession();
-        var saved = await session.LoadAsync<LibraryEntry>(ids.Select(id => LibraryEntry.DocumentId(ownerKey, id)), ct);
-        var read = await session.LoadAsync<ReadingHistoryEntry>(ids.Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), ct);
-        return ids.ToDictionary(id => id, id => (saved[LibraryEntry.DocumentId(ownerKey, id)] is not null,
-            read[ReadingHistoryEntry.DocumentId(ownerKey, id)]?.State));
+        var shelves = await session.LoadAsync<LibraryEntry>(ids.Select(id => LibraryEntry.DocumentId(ownerKey, id)), ct);
+        var history = await session.LoadAsync<ReadingHistoryEntry>(ids.Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), ct);
+        return ids.ToDictionary(
+            id => id,
+            id => (shelves[LibraryEntry.DocumentId(ownerKey, id)] is not null,
+                history[ReadingHistoryEntry.DocumentId(ownerKey, id)]?.State),
+            StringComparer.Ordinal);
     }
-
-    private static CatalogEdition[] MarkEditionStates(CatalogEdition[] editions, Dictionary<string, (bool Added, ReadingState? State)> states) =>
-        editions.Select(e => e with { AlreadyAdded = states[e.EditionId].Added, ReadingState = states[e.EditionId].State }).ToArray();
 }

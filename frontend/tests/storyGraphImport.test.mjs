@@ -1,374 +1,365 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { countImportResults, importStoryGraph, parseStoryGraph } from '../src/import-export/storyGraphImport.ts';
 
 const fixture = readFileSync(new URL('./fixtures/storygraph.csv', import.meta.url), 'utf8');
-const edition = (isbn, props = {}) => ({ editionId: `edition-${isbn}`, isbn13: [isbn], isbn10: [], ...props });
-const work = (editions) => [{ workId: 'work-id', editions }];
+const edition = (isbn, props = {}) => ({
+  editionId: `edition-${isbn}`,
+  title: 'Synthetic title',
+  format: 'Print',
+  publishers: [],
+  isbn13: [isbn],
+  isbn10: [],
+  coverUrl: null,
+  pageCount: null,
+  ...props,
+});
+const work = (workId, editions = [], props = {}) => [{
+  workId,
+  title: props.title ?? 'Synthetic title',
+  authors: props.authors ?? ['Synthetic Author'],
+  editions,
+  ...props,
+}];
+const never = () => assert.fail('Unexpected API request');
+const defaultBulk = async batch => ({ results: batch.map(() => ({ status: 'needsLookup' })) });
 
 async function run(rows, api, signal = new AbortController().signal) {
   const results = [];
-  const bulkImportBooks = async rows => ({ results: rows.map(() => ({ status: 'needsLookup' })) });
-  await importStoryGraph(rows, { bulkImportBooks, ...api }, signal, result => results.push(result));
-  return results.sort((a, b) => rows.findIndex(row => row.title === a.title && row.isbn === a.isbn)
-    - rows.findIndex(row => row.title === b.title && row.isbn === b.isbn));
+  const progress = [];
+  const output = await importStoryGraph(rows, { bulkImportBooks: defaultBulk, ...api }, signal,
+    result => results.push(result), update => progress.push(update));
+  assert.deepEqual(results, output);
+  return { results, progress };
 }
 
-test('counts library and history writes independently', () => {
+test('counts work-based outcomes independently', () => {
   const result = status => ({ title: '', isbn: '', status, responses: [] });
   assert.deepEqual(countImportResults([
-    result('libraryAndHistory'), result('libraryAndHistory'), result('historyOnly'), result('partial'), result('existing'), result('failed'),
-  ]), { libraryAndHistory: 2, historyOnly: 1, partial: 1, existing: 1, failed: 1, library: 3, history: 3 });
+    result('libraryAndHistory'), result('historyOnly'), result('libraryOnly'), result('existing'), result('needsLookup'), result('failed'),
+  ]), { libraryAndHistory: 1, historyOnly: 1, libraryOnly: 1, existing: 1, needsLookup: 1, failed: 1, library: 2, history: 2 });
 });
 
-const never = () => assert.fail('Unexpected API request');
-
-test('parses a StoryGraph CSV with a BOM, CRLF, commas, escaped quotes, and multiline fields', () => {
+test('parses StoryGraph CSV fields, dates, authors, and supported formats without making ISBN a personal copy value', () => {
   const rows = parseStoryGraph(`\ufeff${fixture.replaceAll('\n', '\r\n')}`);
   assert.equal(rows.length, 14);
   assert.deepEqual(rows[0], {
-    title: 'An example, with "quotes"', isbn: '9780140328721', format: 'paperback', status: 'read', owned: 'yes', rating: 3.5, startDate: null, finishDate: null, dateError: false,
+    title: 'An example, with "quotes"', authors: ['Example Author'], isbn: '9780140328721', format: 'paperback', status: 'read', owned: 'yes', rating: 3.5,
+    startDate: null, finishDate: null, dateError: false, coverUrl: null, pageCount: null, personalIsbn: null,
   });
+  assert.equal(rows[2].format, 'audio');
+  assert.equal(rows[2].personalIsbn, null);
   assert.equal(rows[11].rating, 2);
   assert.equal(rows[9].rating, null);
   assert.equal(rows[10].rating, null);
-  assert.equal(parseStoryGraph('ISBN/UID,Format,Read Status,Owned?\n9780140328721,paperback,read,Yes')[0].rating, null);
+  assert.deepEqual(parseStoryGraph('ISBN/UID,Format,Read Status,Owned?\n9780140328721,paperback,read,Yes')[0].authors, []);
   assert.throws(() => parseStoryGraph('ISBN/UID,Format,Read Status\n9780140328721,paperback,read'), /Owned\?/);
   assert.throws(() => parseStoryGraph('Title,Author\nA,B'), /Choose a StoryGraph CSV/);
-  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status\n"abc'), /ends inside/);
+  assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status,Owned?\n"abc'), /ends inside/);
   assert.throws(() => parseStoryGraph('ISBN\/UID,Format,Read Status,Owned?\nabc'), /different number of fields/);
 });
 
-test('uses search and the same add and read operations, skips ineligible rows, and keeps going after failures', async () => {
+test('sends eligible rows once and preserves local outcomes, ownership, and explicit StoryGraph format', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Star Rating,Owned?
+Owned,9780140328721,9780140328721,paperback,read,4,Yes
+Borrowed,9780439064873,9780439064873,audio,read,3,No
+Shelf only,9780451524935,9780451524935,digital,to-read,,Yes
+Existing,9780141439518,9780141439518,hardcover,read,,Yes`);
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [
+        { status: 'libraryAndHistory' }, { status: 'historyOnly' }, { status: 'libraryOnly' }, { status: 'existing' },
+      ] };
+    },
+    searchCatalog: never,
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(batches, [[
+    { isbn: '9780140328721', state: 'Read', isOwned: true, rating: 4, format: 'Print' },
+    { isbn: '9780439064873', state: 'Read', isOwned: false, rating: 3, format: 'Audiobook' },
+    { isbn: '9780451524935', state: 'ToBeRead', isOwned: true, format: 'Ebook' },
+    { isbn: '9780141439518', state: 'Read', isOwned: true, format: 'Print' },
+  ]]);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'historyOnly', 'libraryOnly', 'existing']);
+});
+
+test('uses one transactional work-based fallback and lets explicit copy fields win over catalog suggestions', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Remote,Jane Doe,9780140328721,paperback,read,No`);
   const calls = [];
-  const api = {
-    searchCatalog: async isbn => {
-      calls.push(`search:${isbn}`);
-      if (isbn === '9780061120084') return work([edition(isbn, { format: 'Audiobook' })]);
-      if (isbn === '9780544003415') return [];
-      if (isbn === '9780307474278') return work([edition('9780061120084')]);
-      if (isbn === '9780140328721') return work([edition(isbn, { isbn13: [], isbn10: ['0140328726'] })]);
-      return work([edition(isbn, { alreadyAdded: isbn === '9780439064873', readingState: isbn === '9780743273565' ? 'CurrentlyReading' : undefined })]);
+  const batches = [];
+  const matching = edition('9780140328721', {
+    format: 'Ebook', pageCount: 300, coverUrl: 'https://catalog.example/cover.jpg',
+  });
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      if (batch[0].workId) return { results: [{ status: 'historyOnly', message: 'Saved history.' }] };
+      return { results: [{ status: 'needsLookup' }] };
     },
-    getCatalogEditions: async (workId, offset) => {
-      assert.equal(workId, 'work-id');
-      calls.push(`page:${offset}`);
-      if (offset === 0) return { editions: [], nextOffset: 25 };
-      return { editions: [edition('9780307474278')], nextOffset: null };
+    searchCatalog: async query => {
+      calls.push(`search:${query}`);
+      return work('remote-work', [matching], { title: 'Remote', authors: ['Jane Doe'] });
     },
-    addLibraryBook: async (workId, id, _signal, status) => {
-      calls.push(`add:${id}`);
-      assert.equal(workId, 'work-id');
-      if (id === 'edition-9780140449136') {
-        status(409);
-        throw { detail: 'The library changed while adding this edition.', title: 'Conflict' };
-      }
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(calls, ['search:9780140328721']);
+  assert.deepEqual(batches, [
+    [{ isbn: '9780140328721', state: 'Read', isOwned: false, format: 'Print' }],
+    [{ isbn: '9780140328721', workId: 'remote-work', editionId: 'edition-9780140328721', state: 'Read', isOwned: false, format: 'Print', pageCount: 300, coverUrl: 'https://catalog.example/cover.jpg' }],
+  ]);
+  assert.equal('personalIsbn' in batches[0][0], false);
+  assert.equal('personalIsbn' in batches[1][0], false);
+  assert.deepEqual(results.map(result => result.status), ['historyOnly']);
+  assert.equal(results[0].responses.at(-1).message, 'Saved history.');
+});
+
+test('chooses the first confirmed exact ISBN work in provider order, even when another work matches', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Ambiguous ISBN,Jane Doe,9780140328721,paperback,read,Yes`);
+  const queries = [];
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: batch[0].workId ? 'libraryAndHistory' : 'needsLookup' }] };
     },
-    markBookAsRead: async (workId, id, _review, _signal, status) => {
-      calls.push(`read:${id}`);
-      assert.equal(workId, 'work-id');
-      if (id === 'edition-9780679783268') {
+    searchCatalog: async query => {
+      queries.push(query);
+      assert.equal(query, '9780140328721');
+      return [
+        ...work('OL100W', [edition('9780547928227')]),
+        ...work('OL300W', [edition('0140328726', { isbn13: [], isbn10: ['0140328726'], pageCount: 336 })]),
+        ...work('OL200W', [edition('9780140328721', { pageCount: 400 })], { title: 'Ambiguous ISBN', authors: ['Jane Doe'] }),
+      ];
+    },
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(queries, ['9780140328721']);
+  assert.equal(batches[1][0].workId, 'OL300W');
+  assert.equal(batches[1][0].editionId, 'edition-0140328726');
+  assert.equal(batches[1][0].pageCount, 336);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory']);
+});
+
+test('browses incomplete ISBN search results in order and stops after the first work with an exact match', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Example,Jane Doe,9780140328721,paperback,read,No`);
+  const batches = [];
+  const pages = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] };
+    },
+    searchCatalog: async query => {
+      assert.equal(query, '9780140328721');
+      return [...work('OL100W'), ...work('OL300W'), ...work('OL200W')];
+    },
+    getCatalogEditions: async (id, offset) => {
+      pages.push([id, offset]);
+      if (id === 'OL100W') return { editions: [edition('9780547928227')], nextOffset: null };
+      assert.equal(id, 'OL300W');
+      return offset === 0 ? { editions: [], nextOffset: 25 }
+        : { editions: [edition('9780140328721')], nextOffset: null };
+    },
+  });
+  assert.deepEqual(pages, [['OL100W', 0], ['OL300W', 0], ['OL300W', 25]]);
+  assert.equal(batches[1][0].workId, 'OL300W');
+  assert.deepEqual(results.map(result => result.status), ['historyOnly']);
+});
+
+test('resolves an invalid ISBN or UID by a unique exact title and compatible author, without writing the UID as personal ISBN', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+UID fallback,Jane Doe,B000FAKE00,audio,read,No`);
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] };
+    },
+    searchCatalog: async query => {
+      assert.equal(query, 'UID fallback');
+      return work('uid-work', [], { title: 'UID fallback', authors: ['Jane Doe'] });
+    },
+    getCatalogEditions: never,
+  });
+  assert.equal(batches[0][0].isbn, 'B000FAKE00');
+  assert.equal('personalIsbn' in batches[0][0], false);
+  assert.equal('personalIsbn' in batches[1][0], false);
+  assert.deepEqual(batches[1][0], { isbn: 'B000FAKE00', workId: 'uid-work', state: 'Read', isOwned: false, format: 'Audiobook' });
+  assert.deepEqual(results.map(result => result.status), ['historyOnly']);
+});
+
+test('reports ambiguous title and author matches as needsLookup and never chooses the first work', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Same title,Jane Doe,,paperback,read,Yes`);
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: 'needsLookup' }] };
+    },
+    searchCatalog: async () => [
+      ...work('work-a', [], { title: 'Same title', authors: ['Jane Doe'] }),
+      ...work('work-b', [], { title: 'Same title', authors: ['Jane Doe'] }),
+    ],
+    getCatalogEditions: never,
+  });
+  assert.equal(batches.length, 1);
+  assert.equal(results[0].status, 'needsLookup');
+  assert.match(results[0].message, /More than one/);
+});
+
+test('distinguishes provider failure from a genuine unresolved lookup', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Provider down,Jane Doe,9780140328721,paperback,read,Yes
+No match,Jane Doe,9780439064873,paperback,read,Yes`);
+  const calls = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async () => ({ results: [{ status: 'needsLookup' }, { status: 'needsLookup' }] }),
+    searchCatalog: async (query, _signal, status) => {
+      calls.push(query);
+      if (query === '9780140328721') {
         status(503);
         throw { title: 'Open Library is temporarily unavailable.' };
       }
+      return [];
     },
-  };
-
-  const results = await run(parseStoryGraph(fixture), api);
-  assert.deepEqual(results.map(result => result.status), [
-    'libraryAndHistory', 'existing', 'libraryAndHistory', 'invalidIsbn', 'invalidIsbn', 'invalidIsbn', 'existing',
-    'failed', 'libraryAndHistory', 'libraryAndHistory', 'libraryAndHistory', 'failed', 'partial', 'existing',
-  ]);
-  assert.match(results[7].message, /No catalog edition matched/);
-  assert.deepEqual(results[11].responses.at(-1), {
-    operation: 'Add to My Library', httpStatus: 409, message: 'The library changed while adding this edition.', failed: true,
-  });
-  assert.deepEqual(results[12].responses.at(-1), {
-    operation: 'Save reading status', httpStatus: 503, message: 'Open Library is temporarily unavailable.', failed: true,
-  });
-  assert.deepEqual(calls, [
-    'search:9780140328721', 'add:edition-9780140328721', 'read:edition-9780140328721',
-    'search:9780061120084', 'add:edition-9780061120084', 'read:edition-9780061120084',
-    'search:9780439064873', 'search:9780544003415', 'search:9780307474278', 'page:0', 'page:25',
-    'add:edition-9780307474278', 'read:edition-9780307474278', 'search:9780451524935', 'add:edition-9780451524935', 'read:edition-9780451524935',
-    'search:9780141439518', 'add:edition-9780141439518', 'read:edition-9780141439518',
-    'search:9780140449136', 'add:edition-9780140449136',
-    'search:9780679783268', 'add:edition-9780679783268', 'read:edition-9780679783268',
-    'search:9780743273565',
-  ]);
-});
-
-test('picks the first exact edition and handles catalog errors per row', async () => {
-  const rows = parseStoryGraph(fixture);
-  const writes = [];
-  const results = await run([rows[0], rows[6], rows[7]], {
-    searchCatalog: async isbn => {
-      if (isbn === rows[7].isbn) throw new TypeError('Network error');
-      if (isbn === rows[6].isbn) return [
-        ...work([edition('9780061120084')]),
-        { workId: 'matching-work', editions: [edition(isbn), edition(isbn, { editionId: 'other-match' })] },
-      ];
-      return work([edition('9780061120084')]);
-    },
-    getCatalogEditions: async () => ({ editions: [edition('9780061120084')], nextOffset: null }),
-    addLibraryBook: async (workId, editionId) => writes.push(['add', workId, editionId]),
-    markBookAsRead: async (workId, editionId) => writes.push(['read', workId, editionId]),
-  });
-  assert.deepEqual(results.map(result => result.status), ['failed', 'libraryAndHistory', 'failed']);
-  assert.equal(results[0].message, 'No catalog edition matched this ISBN.');
-  assert.deepEqual(writes, [['add', 'matching-work', `edition-${rows[6].isbn}`], ['read', 'matching-work', `edition-${rows[6].isbn}`]]);
-  assert.equal(results[2].responses.at(-1).message, 'No HTTP response received.');
-});
-
-test('stops before starting another row after navigation or reload cancels the import', async () => {
-  const controller = new AbortController();
-  await assert.rejects(run(parseStoryGraph(fixture), {
-    searchCatalog: async () => { controller.abort(); return work([edition('9780140328721')]); },
     getCatalogEditions: never,
-    addLibraryBook: never,
-    markBookAsRead: never,
-  }, controller.signal), { name: 'AbortError' });
-});
-
-test('forwards cancellation to writes and stops even if an in-flight write completes', async () => {
-  const rows = parseStoryGraph(fixture).slice(0, 1);
-  for (const cancelDuring of ['add', 'read']) {
-    const controller = new AbortController();
-    const calls = [];
-    const api = {
-      bulkImportBooks: async rows => ({ results: rows.map(() => ({ status: 'needsLookup' })) }),
-      searchCatalog: async isbn => work([edition(isbn)]),
-      getCatalogEditions: never,
-      addLibraryBook: async (_workId, _editionId, signal) => {
-        calls.push(['add', signal]);
-        if (cancelDuring === 'add') controller.abort();
-      },
-      markBookAsRead: async (_workId, _editionId, _review, signal) => {
-        calls.push(['read', signal]);
-        controller.abort();
-      },
-    };
-    const results = [];
-    await assert.rejects(importStoryGraph(rows, api, controller.signal, result => results.push(result)), { name: 'AbortError' });
-    assert.deepEqual(calls.map(([call]) => call), cancelDuring === 'add' ? ['add'] : ['add', 'read']);
-    assert.ok(calls.every(([, signal]) => signal === controller.signal));
-    assert.deepEqual(results, []);
-  }
-});
-
-test('bulk imports eligible rows once and searches only misses', async () => {
-  const rows = parseStoryGraph(fixture);
-  const calls = [];
-  const results = await run([rows[0], rows[2], rows[3], rows[6], rows[7]], {
-    bulkImportBooks: async (batch, signal) => {
-      assert.equal(signal.aborted, false);
-      assert.deepEqual(batch, [
-        { isbn: rows[0].isbn, isOwned: true, state: 'Read', rating: 3.5 },
-        { isbn: rows[2].isbn, isOwned: true, state: 'Read', rating: 5 },
-        { isbn: rows[6].isbn, isOwned: true, state: 'Read', rating: 5 },
-        { isbn: rows[7].isbn, isOwned: true, state: 'Read', rating: 1 },
-      ]);
-      calls.push('bulk');
-      return { results: [{ status: 'libraryAndHistory' }, { status: 'libraryAndHistory' }, { status: 'existing' }, { status: 'needsLookup' }] };
-    },
-    searchCatalog: async isbn => { calls.push(`search:${isbn}`); return work([edition(isbn)]); },
-    getCatalogEditions: never,
-    addLibraryBook: async () => calls.push('add'),
-    markBookAsRead: async () => calls.push('read'),
   });
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'existing', 'libraryAndHistory']);
-  assert.deepEqual(calls, ['bulk', `search:${rows[7].isbn}`, 'add', 'read']);
+  assert.deepEqual(results.map(result => result.status), ['failed', 'needsLookup']);
+  assert.equal(results[0].message, 'Open Library is temporarily unavailable.');
+  assert.deepEqual(results[0].responses.at(-1), {
+    operation: 'Catalog ISBN search', httpStatus: 503, message: 'Open Library is temporarily unavailable.', failed: true,
+  });
+  assert.match(results[1].message, /No catalog work matched/);
+  assert.deepEqual(calls, ['9780140328721', '9780439064873', 'No match']);
 });
 
-test('reports all completed bulk and skipped rows before waiting for a catalog miss', async () => {
-  const rows = parseStoryGraph(fixture);
-  let release;
-  const waitForSearch = new Promise(resolve => { release = resolve; });
-  let searchStarted;
-  const started = new Promise(resolve => { searchStarted = resolve; });
-  const results = [];
-  const progress = [];
-  const importing = importStoryGraph([rows[7], rows[0], rows[2], rows[3], rows[6]], {
-    bulkImportBooks: async (_rows, _signal, status) => {
-      status(200);
-      return { results: [{ status: 'needsLookup' }, { status: 'libraryAndHistory' }, { status: 'libraryAndHistory' }, { status: 'failed', message: 'More than one stored edition matched this ISBN.' }] };
-    },
-    searchCatalog: async (_isbn, _signal, status) => { searchStarted(); await waitForSearch; status(200); return []; },
-    getCatalogEditions: never, addLibraryBook: never, markBookAsRead: never,
-  }, new AbortController().signal, result => results.push(result), update => progress.push(update));
-  await started;
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'failed']);
-  assert.equal(results[3].responses[0].message, 'More than one stored edition matched this ISBN.');
-  assert.equal(progress[0].pending, 'Bulk import (eligible rows: 4)');
-  assert.equal(progress[1].responses[0].httpStatus, 200);
-  const pending = progress.at(-1);
-  assert.equal(pending.book.title, rows[7].title);
-  assert.equal(pending.pending, 'Catalog search');
-  assert.equal(pending.responses.length, 1);
-  release();
-  await importing;
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'libraryAndHistory', 'invalidIsbn', 'failed', 'failed']);
-  assert.equal(pending.responses.length, 1);
-  assert.deepEqual(results.at(-1).responses.at(-1), { operation: 'Catalog search', httpStatus: 200, message: 'Works returned: 0.' });
-});
+test('deduplicates confirmed memberships without skipping unresolved rows or a missing shelf entry', async () => {
+  const unresolvedRows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Repeat,Jane Doe,B000BAD,paperback,read,Yes
+Repeat,Jane Doe,B000BAD,paperback,read,Yes`);
+  let searches = 0;
+  const unresolved = await run(unresolvedRows, {
+    bulkImportBooks: async () => ({ results: [{ status: 'needsLookup' }, { status: 'needsLookup' }] }),
+    searchCatalog: async () => { searches++; return []; },
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(unresolved.results.map(result => result.status), ['needsLookup', 'needsLookup']);
+  assert.equal(searches, 2);
 
-test('honors ownership for bulk hits and sequential catalog misses', async () => {
-  const source = parseStoryGraph(fixture);
-  const rows = [
-    { ...source[0], owned: 'no' },
-    { ...source[6], owned: 'no', status: 'to-read' },
-    { ...source[7], owned: 'no' },
-    { ...source[8], owned: 'yes' },
-    { ...source[9], owned: '' },
-  ];
-  const calls = [];
-  const results = await run(rows, {
+  const duplicateRows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Repeat,Jane Doe,0-140-32872-6,paperback,read,No
+Repeat,Jane Doe,9780140328721,paperback,read,Yes
+Repeat,Jane Doe,9780140328721,paperback,read,No`);
+  const batches = [];
+  let duplicateLookups = 0;
+  const repeated = await run(duplicateRows, {
     bulkImportBooks: async batch => {
-      assert.deepEqual(batch.map(row => [row.isOwned, row.state]), [[false, 'Read'], [false, 'ToBeRead'], [false, 'Read'], [true, 'ToBeRead']]);
-      return { results: [{ status: 'historyOnly' }, { status: 'historyOnly' }, { status: 'needsLookup' }, { status: 'libraryAndHistory' }] };
+      batches.push(batch);
+      return batch[0].workId
+        ? { results: [{ status: batch[0].isOwned ? 'libraryOnly' : 'historyOnly' }] }
+        : { results: batch.map(() => ({ status: 'needsLookup' })) };
     },
-    searchCatalog: async isbn => { calls.push('search'); return work([edition(isbn)]); },
+    searchCatalog: async () => {
+      duplicateLookups++;
+      return work('same-work', [edition('9780140328721')], { title: 'Repeat', authors: ['Jane Doe'] });
+    },
     getCatalogEditions: never,
-    addLibraryBook: never,
-    markBookAsRead: async (_work, _id, review) => { calls.push('read'); assert.equal(review.rating, 1); },
   });
-  assert.deepEqual(results.map(result => result.status), ['historyOnly', 'historyOnly', 'historyOnly', 'libraryAndHistory', 'failed']);
-  assert.match(results[4].message, /Owned\?/);
-  assert.deepEqual(calls, ['search', 'read']);
+  assert.equal(batches.length, 3);
+  assert.equal(duplicateLookups, 1);
+  assert.equal(batches[1][0].isOwned, false);
+  assert.equal(batches[2][0].isOwned, true);
+  assert.deepEqual(repeated.results.map(result => result.status), ['historyOnly', 'libraryOnly', 'existing']);
 });
 
-test('does not retry writes after a failed or incomplete bulk request', async () => {
-  const rows = parseStoryGraph(fixture).slice(0, 1);
-  for (const bulkImportBooks of [async (_rows, _signal, status) => { status(502); throw 'Non-problem server output'; }, async () => ({ results: [] })]) {
-    await assert.rejects(run(rows, { bulkImportBooks, searchCatalog: never, addLibraryBook: never }), /API did not provide an error message|unexpected number/);
-  }
+test('reports completed bulk rows immediately while final results remain in input order', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Needs,Jane Doe,B000BAD,paperback,read,Yes
+Done,Jane Doe,9780439064873,paperback,read,Yes
+Invalid,Jane Doe,,paperback,read,Maybe`);
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  let lookupStarted;
+  const started = new Promise(resolve => { lookupStarted = resolve; });
+  const seen = [];
+  const importing = run(rows, {
+    bulkImportBooks: async batch => batch.length === 2
+      ? { results: [{ status: 'needsLookup' }, { status: 'libraryOnly' }] }
+      : { results: [{ status: 'historyOnly' }] },
+    searchCatalog: async () => { lookupStarted(); await wait; return work('needs-work', [], { title: 'Needs', authors: ['Jane Doe'] }); },
+    getCatalogEditions: never,
+  }).then(value => { seen.push(value); return value; });
+  await lookupStarted;
+  assert.equal(seen.length, 0);
+  release();
+  const { results, progress } = await importing;
+  assert.ok(progress.some(update => update.completed === 2));
+  assert.deepEqual(results.map(result => result.title), ['Needs', 'Done', 'Invalid']);
+  assert.deepEqual(results.map(result => result.status), ['historyOnly', 'libraryOnly', 'failed']);
 });
 
-test('cancellation during bulk import stops all fallback requests', async () => {
+test('preserves explicit copy columns and rejects malformed dates before any write', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?,Dates Read,Page Count,Cover URL,Personal ISBN
+Copy,Jane Doe,9780140328721,ebook,read,Yes,2026/01/02-2026/01/05,321,https://example.test/cover.jpg,0140328726
+Bad date,Jane Doe,9780439064873,paperback,read,Yes,2026/02/30,0,http://not-https,`);
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => {
+      batches.push(batch);
+      return { results: [{ status: 'libraryAndHistory' }] };
+    },
+    searchCatalog: never,
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(batches, [[{
+    isbn: '9780140328721', state: 'Read', isOwned: true, startDate: '2026-01-02', finishDate: '2026-01-05', format: 'Ebook', pageCount: 321,
+    coverUrl: 'https://example.test/cover.jpg',    personalIsbn: '9780140328721',
+  }]]);
+  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'failed']);
+  assert.match(results[1].message, /Dates Read/);
+});
+
+test('forwards cancellation and does not report partial results', async () => {
   const controller = new AbortController();
   const rows = parseStoryGraph(fixture).slice(0, 1);
   const results = [];
   await assert.rejects(importStoryGraph(rows, {
-    bulkImportBooks: async (_rows, signal) => {
-      assert.equal(signal, controller.signal);
-      controller.abort();
-      return { results: [{ status: 'needsLookup' }] };
-    },
-    searchCatalog: never,
-    addLibraryBook: never,
+    bulkImportBooks: async () => ({ results: [{ status: 'needsLookup' }] }),
+    searchCatalog: async () => { controller.abort(); return []; },
+    getCatalogEditions: never,
   }, controller.signal, result => results.push(result)), { name: 'AbortError' });
   assert.deepEqual(results, []);
 });
 
-const privateFixture = process.env.STORYGRAPH_PRIVATE_FIXTURE;
-test('parses the original export and filters it without real catalog requests or writes', { skip: !privateFixture }, async () => {
+const privateFixture = process.env.STORYGRAPH_PRIVATE_FIXTURE ?? '/home/deploy/MyLittleLibrary/.git/info/storygraph.private.csv';
+test('exercises the original private StoryGraph export through stubs and asserts aggregate outcomes only', { skip: !existsSync(privateFixture) }, async () => {
   const rows = parseStoryGraph(readFileSync(privateFixture, 'utf8'));
+  const authorsByTitle = new Map(rows.map(row => [row.title, row.authors]));
   const queries = new Set();
-  const ratings = [];
-  const results = await run(rows, {
-    searchCatalog: async isbn => { queries.add(isbn); return work([edition(isbn)]); },
-    getCatalogEditions: never,
-    addLibraryBook: async () => {},
-    markBookAsRead: async (_workId, _editionId, { rating }) => { ratings.push(rating); },
-  });
-  assert.equal(results.length, 777);
-  const audioRows = rows.filter(row => row.format === 'audio');
-  const audioResults = results.filter(result => audioRows.some(row => row.title === result.title && row.isbn === result.isbn));
-  assert.ok(audioResults.some(result => ['libraryAndHistory', 'historyOnly'].includes(result.status)));
-  assert.ok(audioResults.some(result => result.status === 'invalidIsbn'));
-  assert.ok(results.some(result => result.status === 'historyOnly'));
-  assert.equal(ratings.length, results.filter(result => ['libraryAndHistory', 'historyOnly'].includes(result.status)).length);
-  assert.ok(queries.size > 0);
-});
-
-
-for (const path of ['bulk', 'catalog']) {
-  test(`maps all StoryGraph statuses and allowed metadata through ${path}`, async () => {
-    const rows = parseStoryGraph(`Title,ISBN/UID,Format,Read Status,Owned?,Star Rating,Dates Read
-Read,9780140328721,paperback,read,No,4,2026/01/02-2026/01/05
-DNF,9780439064873,paperback,did-not-finish,Yes,3,2026/01/03
-Current,9780451524935,paperback,currently-reading,No,2,2026/01/04-2026/01/07
-Paused,9780141439518,paperback,paused,Yes,5,2026/01/06-2026/01/09
-To read,9780679783268,paperback,to-read,No,1,2026/01/08`);
-    const expectedReading = [
-      { state: 'Read', rating: 4, startDate: '2026-01-02', finishDate: '2026-01-05' },
-      { state: 'DidNotFinish', rating: 3, finishDate: '2026-01-03' },
-      { state: 'CurrentlyReading', startDate: '2026-01-04' },
-      { state: 'CurrentlyReading', startDate: '2026-01-06' },
-      { state: 'ToBeRead' },
-    ];
-    const expectedResults = ['historyOnly', 'libraryAndHistory', 'historyOnly', 'libraryAndHistory', 'historyOnly'];
-    const library = [];
-    const history = [];
-    const results = await run(rows, {
-      bulkImportBooks: async batch => {
-        assert.deepEqual(batch, rows.map((row, index) => ({
-          isbn: row.isbn, isOwned: index === 1 || index === 3, ...expectedReading[index],
-        })));
-        return { results: expectedResults.map(status => ({ status: path === 'catalog' ? 'needsLookup' : status })) };
-      },
-      searchCatalog: path === 'catalog' ? async isbn => work([edition(isbn)]) : never,
-      getCatalogEditions: never,
-      addLibraryBook: path === 'catalog' ? async (_work, id) => library.push(id) : never,
-      markBookAsRead: path === 'catalog' ? async (_work, _id, reading) => history.push(reading) : never,
-    });
-    assert.deepEqual(results.map(result => result.status), expectedResults);
-    assert.deepEqual(countImportResults(results), { libraryAndHistory: 2, historyOnly: 3, library: 2, history: 5 });
-    if (path === 'catalog') {
-      assert.deepEqual(library, ['edition-9780439064873', 'edition-9780141439518']);
-      assert.deepEqual(history, expectedReading);
-    }
-  });
-}
-
-test('retries a fallback duplicate only when the earlier row saved neither entry', async () => {
-  const rows = parseStoryGraph(`Title,ISBN/UID,Format,Read Status,Owned?
-History failure,9780140328721,paperback,read,No
-History retry,9780140328721,paperback,to-read,No
-Partial save,9780439064873,paperback,read,Yes
-Partial duplicate,9780439064873,paperback,to-read,Yes`);
-  const library = [];
-  const history = [];
-  const results = await run(rows, {
-    searchCatalog: async isbn => work([edition(isbn)]),
-    getCatalogEditions: never,
-    addLibraryBook: async (_work, id) => library.push(id),
-    markBookAsRead: async (_work, id, reading, _signal, status) => {
-      history.push([id, reading.state]);
-      if (reading.state === 'Read') {
-        status(503);
-        throw { detail: 'Reading History unavailable.' };
-      }
-    },
-  });
-  assert.deepEqual(results.map(result => result.status), ['failed', 'historyOnly', 'partial', 'existing']);
-  assert.deepEqual(library, ['edition-9780439064873']);
-  assert.deepEqual(history, [
-    ['edition-9780140328721', 'Read'], ['edition-9780140328721', 'ToBeRead'], ['edition-9780439064873', 'Read'],
-  ]);
-  assert.deepEqual(countImportResults(results), { failed: 1, historyOnly: 1, partial: 1, existing: 1, library: 1, history: 1 });
-});
-
-test('imports single dates and ranges through bulk and catalog fallback; rejects invalid dates', async () => {
-  const csv = `Title,ISBN/UID,Format,Read Status,Owned?,Dates Read
-Single,9780140328721,paperback,read,Yes,2026/07/22
-Range,9780439064873,paperback,read,No,2026/07/21-2026/07/22
-Invalid,9780544003415,paperback,read,Yes,2026/02/30
-Reversed,9780307474278,paperback,read,Yes,2026/07/22-2026/07/21`;
-  const rows = parseStoryGraph(csv);
-  const results = await run(rows, {
+  let writeCalls = 0;
+  const { results } = await run(rows, {
     bulkImportBooks: async batch => {
-      assert.deepEqual(batch.map(({startDate, finishDate}) => [startDate, finishDate]),
-        [[undefined, '2026-07-22'], ['2026-07-21', '2026-07-22']]);
-      return { results: [{ status: 'libraryAndHistory' }, { status: 'needsLookup' }] };
+      if (batch[0]?.workId) writeCalls++;
+      return { results: batch.map(row => ({ status: row.workId ? (row.isOwned ? 'libraryAndHistory' : 'historyOnly') : 'needsLookup' })) };
     },
-    searchCatalog: async isbn => work([edition(isbn)]),
-    getCatalogEditions: never, addLibraryBook: never,
-    markBookAsRead: async (_work, _edition, review) => assert.deepEqual(review,
-      { state: 'Read', startDate: '2026-07-21', finishDate: '2026-07-22' }),
+    searchCatalog: async query => {
+      queries.add(query);
+      const valid = /^97[89]\d{10}$/.test(query);
+      if (valid) return work(`isbn-${query}`, [edition(query)], { title: 'Private ISBN match', authors: ['Private author'] });
+      return work(`title-${query}`, [], { title: query, authors: authorsByTitle.get(query) ?? [] });
+    },
+    getCatalogEditions: never,
   });
-  assert.deepEqual(results.map(result => result.status), ['libraryAndHistory', 'historyOnly', 'failed', 'failed']);
-  assert.match(results[2].message, /Dates Read/);
-  assert.match(results[3].message, /Dates Read/);
+  const counts = countImportResults(results);
+  process.stdout.write(`private StoryGraph aggregate: ${JSON.stringify({ rows: results.length, queries: queries.size, writeCalls, counts })}\n`);
+  assert.equal(results.length, rows.length);
+  assert.equal(writeCalls, results.filter(result => ['libraryAndHistory', 'historyOnly'].includes(result.status)).length);
+  assert.equal((counts.failed ?? 0) + (counts.needsLookup ?? 0) + (counts.existing ?? 0) + counts.libraryAndHistory + counts.historyOnly + (counts.libraryOnly ?? 0), rows.length);
 });

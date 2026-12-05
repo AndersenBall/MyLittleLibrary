@@ -1,31 +1,46 @@
-import type { CatalogEdition, LibraryApi, ReadingHistoryInput, StatusObserver } from '../api/api';
+import type { BulkImportRow, CatalogEdition, CatalogWork, LibraryApi, ReadingHistoryInput, ReadingState, StatusObserver } from '../api/api';
 
-type StoryGraphRow = { title: string; format: string; isbn: string; status: string; owned: string; rating: number | null; startDate: string | null; finishDate: string | null; dateError: boolean };
-type ImportStatus = 'libraryAndHistory' | 'historyOnly' | 'partial' | 'existing' | 'invalidIsbn' | 'failed';
-type ImportBook = Pick<StoryGraphRow, 'title' | 'isbn'>;
+export type StoryGraphRow = {
+  title: string;
+  authors: string[];
+  format: string;
+  isbn: string;
+  status: string;
+  owned: string;
+  rating: number | null;
+  startDate: string | null;
+  finishDate: string | null;
+  dateError: boolean;
+  coverUrl: string | null;
+  pageCount: number | null;
+  personalIsbn: string | null;
+};
+
+export type ImportStatus = 'libraryAndHistory' | 'historyOnly' | 'libraryOnly' | 'existing' | 'needsLookup' | 'failed';
+export type ImportBook = Pick<StoryGraphRow, 'title' | 'isbn'>;
 export type ImportResponse = { operation: string; httpStatus?: number; message: string; failed?: boolean };
-export type ImportProgress = { book?: ImportBook; pending?: string; responses: ImportResponse[] };
+export type ImportProgress = { book?: ImportBook; pending?: string; completed: number; responses: ImportResponse[] };
 export type ImportResult = ImportBook & { status: ImportStatus; message?: string; responses: ImportResponse[] };
-type TrackRequest = <T>(operation: string, send: (onStatus: StatusObserver) => Promise<T>, describe?: (data: T) => string) => Promise<T>;
 
-function readingState(status: string) {
-  if (status === 'read') return 'Read' as const;
-  if (status === 'did-not-finish') return 'DidNotFinish' as const;
-  if (status === 'currently-reading' || status === 'paused') return 'CurrentlyReading' as const;
-  if (status === 'to-read') return 'ToBeRead' as const;
-  return null;
-}
+
+type TrackRequest = <T>(operation: string, send: (onStatus: StatusObserver) => Promise<T>, describe?: (data: T) => string) => Promise<T>;
+type SuggestedFields = Pick<BulkImportRow, 'coverUrl' | 'pageCount' | 'format'>;
+type PreparedRow =
+  | { kind: 'eligible'; canonical: string | null; lookupIsbn: string | null; isOwned: boolean; reading: ReadingHistoryInput }
+  | { kind: 'invalid'; status: 'needsLookup' | 'failed'; message: string };
+type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields };
+type WorkResolution = { kind: 'resolved'; work: ResolvedWork } | { kind: 'unresolved'; reason: string };
+
+export type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
 
 export const importStatusLabels: Record<ImportStatus, string> = {
   libraryAndHistory: 'Added to My Library and Reading History',
   historyOnly: 'Added to Reading History',
-  partial: 'Added to My Library, but could not save reading status',
-  existing: 'Already in your lists or duplicated',
-  invalidIsbn: 'Skipped missing or invalid ISBN',
+  libraryOnly: 'Added to My Library',
+  existing: 'Already in your lists',
+  needsLookup: 'Could not resolve a work',
   failed: 'Could not import',
 };
-
-type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
 
 export function countImportResults(results: ImportResult[]): ImportCounts {
   const counts = results.reduce<Partial<Record<ImportStatus, number>>>((all, { status }) => {
@@ -34,7 +49,7 @@ export function countImportResults(results: ImportResult[]): ImportCounts {
   }, {});
   return {
     ...counts,
-    library: (counts.libraryAndHistory ?? 0) + (counts.partial ?? 0),
+    library: (counts.libraryAndHistory ?? 0) + (counts.libraryOnly ?? 0),
     history: (counts.libraryAndHistory ?? 0) + (counts.historyOnly ?? 0),
   };
 }
@@ -93,8 +108,41 @@ function csvRecords(text: string): string[][] {
     else field += char;
   }
   if (quoted) throw new Error('The CSV ends inside a quoted field. Export a fresh copy from StoryGraph.');
-  endRecord();
+  if (field || fields.length) endRecord();
   return records;
+}
+
+function headerName(value: string) {
+  return value.trim().toLowerCase().replace(/[?_]+/g, '').replace(/[\s-]+/g, ' ');
+}
+
+function columnIndex(columns: string[], ...names: string[]) {
+  const accepted = new Set(names.map(headerName));
+  return columns.findIndex(column => accepted.has(column));
+}
+
+function parseAuthors(value: string) {
+  return value.split(/\s*(?:;|,|&|\band\b)\s*/i).map(author => author.trim()).filter(Boolean);
+}
+
+function parsePageCount(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const pageCount = Number(trimmed);
+  return Number.isSafeInteger(pageCount) && pageCount > 0 && pageCount <= 2_147_483_647 ? pageCount : null;
+}
+
+function parseCoverUrl(value: string): string | null {
+  const trimmed = value.trim();
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
+}
+
+function storyGraphFormat(value: string): BulkImportRow['format'] {
+  const format = value.trim().toLowerCase();
+  if (['print', 'paperback', 'hardcover', 'mass market paperback', 'board book', 'physical'].includes(format)) return 'Print';
+  if (['ebook', 'e-book', 'digital', 'kindle'].includes(format)) return 'Ebook';
+  if (['audiobook', 'audio', 'audible'].includes(format)) return 'Audiobook';
+  return null;
 }
 
 function parseDates(value: string) {
@@ -115,69 +163,54 @@ function parseDates(value: string) {
 
 export function parseStoryGraph(text: string): StoryGraphRow[] {
   const [header, ...records] = csvRecords(text);
-  const columns = header?.map(field => field.trim().toLowerCase()) ?? [];
-  const isbnColumn = columns.indexOf('isbn/uid');
-  const formatColumn = columns.indexOf('format');
-  const statusColumn = columns.indexOf('read status');
-  const titleColumn = columns.indexOf('title');
-  const ratingColumn = columns.indexOf('star rating');
-  const ownedColumn = columns.indexOf('owned?');
-  const datesColumn = columns.indexOf('dates read');
+  const columns = header?.map(headerName) ?? [];
+  const isbnColumn = columnIndex(columns, 'isbn/uid');
+  const formatColumn = columnIndex(columns, 'format');
+  const statusColumn = columnIndex(columns, 'read status');
+  const titleColumn = columnIndex(columns, 'title');
+  const authorsColumn = columnIndex(columns, 'authors', 'author');
+  const ratingColumn = columnIndex(columns, 'star rating');
+  const ownedColumn = columnIndex(columns, 'owned?');
+  const datesColumn = columnIndex(columns, 'dates read');
+  const coverColumn = columnIndex(columns, 'cover url', 'coverurl', 'cover image url');
+  const pagesColumn = columnIndex(columns, 'page count', 'pagecount', 'pages');
+  const personalIsbnColumn = columnIndex(columns, 'personal isbn', 'copy isbn', 'my isbn', 'owned isbn');
   if ([isbnColumn, formatColumn, statusColumn, ownedColumn].includes(-1)) {
     throw new Error('Choose a StoryGraph CSV with ISBN/UID, Format, Read Status, and Owned? columns.');
   }
   return records.map((fields, index) => {
     if (fields.length !== columns.length) throw new Error(`CSV record ${index + 2} has a different number of fields than the header.`);
     const rating = Number(fields[ratingColumn]);
+    const explicitPersonalIsbn = personalIsbnColumn < 0 ? null : isbn13(fields[personalIsbnColumn]);
     return {
-      title: fields[titleColumn]?.trim() ?? '',
+      title: titleColumn < 0 ? '' : fields[titleColumn].trim(),
+      authors: authorsColumn < 0 ? [] : parseAuthors(fields[authorsColumn]),
       isbn: fields[isbnColumn].trim(),
       format: fields[formatColumn].trim().toLowerCase(),
       status: fields[statusColumn].trim().toLowerCase(),
       owned: fields[ownedColumn].trim().toLowerCase(),
       rating: rating >= 1 && rating <= 5 && Number.isInteger(rating * 2) ? rating : null,
-      ...parseDates(fields[datesColumn] ?? ''),
+      ...parseDates(datesColumn < 0 ? '' : fields[datesColumn]),
+      coverUrl: coverColumn < 0 ? null : parseCoverUrl(fields[coverColumn]),
+      pageCount: pagesColumn < 0 ? null : parsePageCount(fields[pagesColumn]),
+      personalIsbn: explicitPersonalIsbn,
     };
   });
 }
 
-async function findEdition(api: LibraryApi, query: string, canonical: string, signal: AbortSignal, track: TrackRequest) {
-  const works = await track('Catalog search', status => api.searchCatalog(query, signal, status),
-    works => `Works returned: ${works.length}.`);
-  function exactMatch(editions: CatalogEdition[]) {
-    return editions.find(edition => [...edition.isbn10, ...edition.isbn13].some(value => isbn13(value) === canonical));
-  }
-  // Prefer the search projection; browse only when it contains no exact ISBN match.
-  for (const { workId, editions } of works) {
-    const edition = exactMatch(editions);
-    if (edition) return { workId, edition };
-  }
-  for (const { workId } of works) {
-    let offset = 0;
-    do {
-      signal.throwIfAborted();
-      const page = await track(`Catalog editions (${workId}, offset ${offset})`,
-        status => api.getCatalogEditions(workId, offset, signal, status),
-        page => `Editions returned: ${page.editions.length}.`);
-      const edition = exactMatch(page.editions);
-      if (edition) return { workId, edition };
-      if (page.nextOffset == null || page.nextOffset <= offset) break;
-      offset = page.nextOffset;
-    } while (true);
-  }
+function readingState(status: string): ReadingState | null {
+  if (status === 'read') return 'Read';
+  if (status === 'did-not-finish') return 'DidNotFinish';
+  if (status === 'currently-reading' || status === 'paused') return 'CurrentlyReading';
+  if (status === 'to-read') return 'ToBeRead';
+  return null;
 }
 
-type EligibleRow = { canonical: string; isOwned: boolean; reading: ReadingHistoryInput };
-type PreparedRow = EligibleRow | { status: 'invalidIsbn' | 'failed'; message?: string };
-
 function prepareRow(row: StoryGraphRow): PreparedRow {
-  if (!['yes', 'no'].includes(row.owned)) return { status: 'failed', message: 'Owned? must be Yes or No.' };
+  if (!['yes', 'no'].includes(row.owned)) return { kind: 'invalid', status: 'failed', message: 'Owned? must be Yes or No.' };
   const state = readingState(row.status);
-  if (!state) return { status: 'failed', message: `Unsupported StoryGraph read status: ${row.status || '(missing)'}.` };
-  if (state !== 'ToBeRead' && row.dateError)
-    return { status: 'failed', message: 'Dates Read must contain a valid date or chronological date range.' };
-  const canonical = isbn13(row.isbn);
-  if (!canonical) return { status: 'invalidIsbn' };
+  if (!state) return { kind: 'invalid', status: 'failed', message: `Unsupported StoryGraph read status: ${row.status || '(missing)'}.` };
+  if (row.dateError) return { kind: 'invalid', status: 'failed', message: 'Dates Read must contain a valid date or chronological date range.' };
 
   const reading: ReadingHistoryInput = { state };
   if (state !== 'ToBeRead' && row.startDate) reading.startDate = row.startDate;
@@ -186,18 +219,153 @@ function prepareRow(row: StoryGraphRow): PreparedRow {
     // Leave an absent finish date out: Reading History applies its UTC default.
     if (row.finishDate) reading.finishDate = row.finishDate;
   }
-  return { canonical, isOwned: row.owned === 'yes', reading };
+  const trimmedIsbn = row.isbn.trim();
+  const canonical = isbn13(trimmedIsbn);
+  return {
+    kind: 'eligible',
+    canonical,
+    lookupIsbn: canonical ?? (trimmedIsbn || null),
+    isOwned: row.owned === 'yes',
+    reading,
+  };
+}
+
+function copyFields(row: StoryGraphRow): SuggestedFields & Pick<BulkImportRow, 'personalIsbn'> {
+  const fields: SuggestedFields & Pick<BulkImportRow, 'personalIsbn'> = {};
+  const format = storyGraphFormat(row.format);
+  if (format) fields.format = format;
+  if (row.coverUrl && /^https:\/\//i.test(row.coverUrl)) fields.coverUrl = row.coverUrl;
+  if (row.pageCount != null && Number.isSafeInteger(row.pageCount) && row.pageCount > 0) fields.pageCount = row.pageCount;
+  const personalIsbn = row.personalIsbn ? isbn13(row.personalIsbn) : null;
+  if (personalIsbn) fields.personalIsbn = personalIsbn;
+  return fields;
+}
+
+function bulkRow(row: StoryGraphRow, prepared: Extract<PreparedRow, { kind: 'eligible' }>, match?: ResolvedWork): BulkImportRow {
+  return {
+    ...match?.suggestions,
+    ...copyFields(row),
+    isbn: prepared.lookupIsbn,
+    ...(match ? { workId: match.workId } : {}),
+    ...(match?.editionId ? { editionId: match.editionId } : {}),
+    ...prepared.reading,
+    isOwned: prepared.isOwned,
+  };
+}
+
+function isKnownStatus(status: string): status is ImportStatus {
+  return ['libraryAndHistory', 'historyOnly', 'libraryOnly', 'existing', 'needsLookup', 'failed'].includes(status);
+}
+
+function isEditionFormat(value: unknown): value is NonNullable<SuggestedFields['format']> {
+  return value === 'Print' || value === 'Ebook' || value === 'Audiobook';
+}
+
+function consistent<T>(values: Array<T | null | undefined>): T | undefined {
+  const present = values.filter((value): value is T => value != null && value !== '');
+  if (!present.length) return undefined;
+  const first = present[0];
+  return present.every(value => value === first) ? first : undefined;
+}
+
+function fieldsFromEditions(editions: CatalogEdition[]): SuggestedFields {
+  const fields: SuggestedFields = {};
+  const coverUrl = consistent(editions.map(edition => edition.coverUrl));
+  const pageCount = consistent(editions.map(edition => edition.pageCount));
+  const format = consistent(editions.map(edition => edition.format));
+  if (coverUrl) fields.coverUrl = coverUrl;
+  if (pageCount != null) fields.pageCount = pageCount;
+  if (isEditionFormat(format)) fields.format = format;
+  return fields;
+}
+
+function normalizeText(value: string) {
+  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function compatibleAuthor(source: string[], candidate: string[]) {
+  const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
+  const candidateNames = new Set(candidate.map(normalizeName).filter(Boolean));
+  return source.some(name => candidateNames.has(normalizeName(name)));
+}
+
+function exactIsbnMatches(works: CatalogWork[], canonical: string) {
+  return works.flatMap(work => (work.editions ?? [])
+    .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
+    .map(edition => ({ work, edition })));
+}
+
+async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest): Promise<ResolvedWork | null> {
+  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status),
+    data => `Works returned: ${data.length}.`);
+  const matches = exactIsbnMatches(works, canonical);
+  if (!matches.length) {
+    // The search projection can be incomplete. Browse in result order until a work has an exact match.
+    for (const work of works) {
+      let offset = 0;
+      do {
+        signal.throwIfAborted();
+        const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
+          status => api.getCatalogEditions(work.workId, offset, signal, status),
+          data => `Editions returned: ${data.editions.length}.`);
+        matches.push(...page.editions
+          .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
+          .map(edition => ({ work, edition })));
+        if (page.nextOffset == null || page.nextOffset <= offset) break;
+        offset = page.nextOffset;
+      } while (true);
+      if (matches.length) break;
+    }
+  }
+  const first = matches[0];
+  if (!first) return null;
+  const workId = first.work.workId;
+  const editions = matches.filter(match => match.work.workId === workId).map(match => match.edition);
+  const editionIds = [...new Set(editions.map(edition => edition.editionId))];
+  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
+}
+
+async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+  if (!row.title.trim() || !row.authors.length) {
+    return { kind: 'unresolved', reason: 'A title and author are required when no work matches the ISBN.' };
+  }
+  const works = await track('Catalog title/author search', status => api.searchCatalog(row.title.trim(), signal, status),
+    data => `Works returned: ${data.length}.`);
+  const title = normalizeText(row.title);
+  const candidates = works.filter(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
+  const byWork = new Map(candidates.map(work => [work.workId, work]));
+  if (byWork.size === 0) return { kind: 'unresolved', reason: `No catalog work matched the exact title and author for “${row.title}”.` };
+  if (byWork.size !== 1) return { kind: 'unresolved', reason: 'More than one catalog work matched the exact title and author.' };
+  const work = byWork.values().next().value as CatalogWork;
+  return { kind: 'resolved', work: { workId: work.workId, suggestions: fieldsFromEditions(work.editions ?? []) } };
+}
+
+async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,
+  signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+  if (canonical) {
+    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track);
+    if (isbnMatch) return { kind: 'resolved', work: isbnMatch };
+  }
+  return findByTitleAuthor(api, row, signal, track);
 }
 
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal,
-  onResult: (result: ImportResult) => void, onProgress?: (progress: ImportProgress) => void) {
-  const handledIsbns = new Set<string>();
-  const handledEditions = new Set<string>();
+  onResult: (result: ImportResult) => void, onProgress?: (progress: ImportProgress) => void): Promise<ImportResult[]> {
+  const prepared = rows.map(prepareRow);
+  const eligible = prepared.flatMap((entry, index) => entry.kind === 'eligible' ? [{ index, entry }] : []);
+  const resultsByIndex = new Map<number, ImportResult>();
+  const resolvedLookups = new Map<string, ResolvedWork>();
+  const completedMemberships = new Map<string, boolean>(); // Whether the shelf membership is confirmed too.
+  let completed = 0;
+
+  function notify(book: ImportBook | undefined, pending: string | undefined, responses: ImportResponse[]) {
+    if (!signal.aborted) onProgress?.({ book, pending, completed, responses: [...responses] });
+  }
 
   function trackRequests(responses: ImportResponse[], book?: ImportBook): TrackRequest {
     return async (operation, send, describe) => {
       signal.throwIfAborted();
-      onProgress?.({ book, pending: operation, responses: [...responses] });
+      notify(book, operation, responses);
       let httpStatus: number | undefined;
       try {
         const data = await send(status => { httpStatus = status; });
@@ -210,81 +378,108 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
         responses.push({ operation, httpStatus, message, failed: true });
         throw new Error(`${operation}: ${message}`);
       } finally {
-        if (!signal.aborted) onProgress?.({ book, responses: [...responses] });
+        if (!signal.aborted) notify(book, undefined, responses);
       }
     };
   }
 
-  const prepared = rows.map(prepareRow);
-  const eligible = prepared.flatMap((row, index) => 'reading' in row ? [{ index, ...row }] : []);
   signal.throwIfAborted();
-  const bulk = eligible.length ? await trackRequests([])(`Bulk import (eligible rows: ${eligible.length})`,
-    status => api.bulkImportBooks(eligible.map(({ canonical, isOwned, reading }) => ({ isbn: canonical, isOwned, ...reading })), signal, status),
-    data => `Row results returned: ${data.results.length}.`) : { results: [] };
+  const batchResponses: ImportResponse[] = [];
+  const bulk = eligible.length
+    ? await trackRequests(batchResponses)(`Bulk import (eligible rows: ${eligible.length})`,
+      status => api.bulkImportBooks(eligible.map(({ index, entry }) => bulkRow(rows[index], entry)), signal, status),
+      data => `Row results returned: ${data.results.length}.`)
+    : { results: [] };
   signal.throwIfAborted();
-  if (bulk.results.length !== eligible.length) throw new Error('The bulk import returned an unexpected number of results.');
-  const bulkByRow = new Map(eligible.map(({ index }, i) => [index, bulk.results[i]]));
+  if (!Array.isArray(bulk.results) || bulk.results.length !== eligible.length) {
+    throw new Error('The bulk import returned an unexpected number of results.');
+  }
+  const bulkByRow = new Map(eligible.map(({ index }, resultIndex) => [index, bulk.results[resultIndex]]));
 
-  async function importRow(row: StoryGraphRow, index: number, entry: EligibleRow, responses: ImportResponse[]): Promise<ImportStatus> {
-    const { canonical, isOwned, reading } = entry;
+  // Store every result by its input row. This lets progress advance immediately while final callbacks remain ordered.
+  for (const [index, row] of rows.entries()) {
+    const entry = prepared[index];
+    if (entry.kind === 'invalid') {
+      resultsByIndex.set(index, { title: row.title, isbn: row.isbn, responses: [], status: entry.status, message: entry.message });
+      continue;
+    }
     const local = bulkByRow.get(index);
     if (!local) throw new Error('The bulk import omitted this row.');
-    const operation = 'Bulk import row';
-    if (local.status === 'failed') {
-      responses.push({ operation, message: local.message || 'Could not import this edition.', failed: true });
-      return 'failed';
-    }
-    if (local.status === 'libraryAndHistory' || local.status === 'historyOnly' || local.status === 'existing') {
-      responses.push({ operation, message: local.message || importStatusLabels[local.status] });
-      return local.status;
-    }
-    if (local.status !== 'needsLookup') throw new Error('The bulk import returned an unknown result.');
-    responses.push({ operation, message: 'No usable stored edition; catalog lookup needed.' });
-    if (handledIsbns.has(canonical)) return 'existing';
+    if (local.status === 'needsLookup') continue;
+    const responses: ImportResponse[] = [{ operation: 'Bulk import row', message: local.message || (isKnownStatus(local.status) ? importStatusLabels[local.status] : 'The bulk import returned an unknown result.'), failed: local.status === 'failed' || !isKnownStatus(local.status) }];
+    const status = isKnownStatus(local.status) ? local.status : 'failed';
+    resultsByIndex.set(index, {
+      title: row.title,
+      isbn: row.isbn,
+      responses,
+      status,
+      ...(status === 'failed' && !local.message && !isKnownStatus(local.status) ? { message: 'The bulk import returned an unknown result.' } : {}),
+    });
+  }
+  completed = resultsByIndex.size;
+  notify(undefined, undefined, batchResponses);
 
-    const track = trackRequests(responses, { title: row.title, isbn: row.isbn });
-    const match = await findEdition(api, row.isbn.replace(/[\s-]/g, '').toUpperCase(), canonical, signal, track);
-    signal.throwIfAborted();
-    if (!match) throw new Error('No catalog edition matched this ISBN.');
-    const { workId, edition } = match;
-    const existing = edition.alreadyAdded || edition.readingState != null || handledEditions.has(edition.editionId);
-    let result: ImportStatus = 'existing';
-    if (!existing) {
-      if (isOwned) await track('Add to My Library', status => api.addLibraryBook(workId, edition.editionId, signal, status));
-      try {
-        await track('Save reading status', status => api.markBookAsRead(workId, edition.editionId, reading, signal, status));
-        result = isOwned ? 'libraryAndHistory' : 'historyOnly';
-      } catch (error) {
-        if (!isOwned) throw error;
-        result = 'partial';
+  for (const [index, row] of rows.entries()) {
+    const entry = prepared[index];
+    if (entry.kind !== 'eligible' || resultsByIndex.has(index)) continue;
+    const local = bulkByRow.get(index);
+    if (!local || local.status !== 'needsLookup') throw new Error('The bulk import returned an invalid row result.');
+    const responses: ImportResponse[] = [{ operation: 'Bulk import row', message: local.message || 'Catalog lookup needed.' }];
+    const book = { title: row.title, isbn: row.isbn };
+    let result: ImportResult;
+    try {
+      const track = trackRequests(responses, book);
+      const lookupKey = JSON.stringify([entry.canonical, normalizeText(row.title), row.authors.map(normalizeText).sort()]);
+      const known = resolvedLookups.get(lookupKey);
+      const resolution = known ? { kind: 'resolved' as const, work: known }
+        : await resolveWork(api, row, entry.canonical, signal, track);
+      signal.throwIfAborted();
+      if (resolution.kind === 'unresolved') {
+        result = { title: row.title, isbn: row.isbn, responses, status: 'needsLookup', message: resolution.reason };
+      } else if (completedMemberships.has(resolution.work.workId) &&
+        (!entry.isOwned || completedMemberships.get(resolution.work.workId))) {
+        resolvedLookups.set(lookupKey, resolution.work);
+        result = { ...book, responses, status: 'existing', message: 'This import already completed the requested memberships.' };
+      } else {
+        const remote = await track('Bulk import resolved work', status => api.bulkImportBooks([
+          bulkRow(row, entry, resolution.work),
+        ], signal, status), data => `Row results returned: ${data.results.length}.`);
+        if (!Array.isArray(remote.results) || remote.results.length !== 1) throw new Error('The resolved-work import returned an unexpected number of results.');
+        const remoteResult = remote.results[0];
+        if (!isKnownStatus(remoteResult.status)) {
+          result = { title: row.title, isbn: row.isbn, responses: [...responses, { operation: 'Bulk import resolved work', message: 'The resolved-work import returned an unknown result.', failed: true }], status: 'failed', message: 'The resolved-work import returned an unknown result.' };
+        } else if (remoteResult.status === 'needsLookup') {
+          result = { title: row.title, isbn: row.isbn, responses, status: 'needsLookup', message: remoteResult.message || 'The resolved work still needs review.' };
+        } else {
+          responses.push({ operation: 'Bulk import resolved work', message: remoteResult.message || importStatusLabels[remoteResult.status], failed: remoteResult.status === 'failed' });
+          result = { title: row.title, isbn: row.isbn, responses, status: remoteResult.status, ...(remoteResult.status === 'failed' && remoteResult.message ? { message: remoteResult.message } : {}) };
+          if (remoteResult.status !== 'failed') {
+            resolvedLookups.set(lookupKey, resolution.work);
+            completedMemberships.set(resolution.work.workId, entry.isOwned);
+          }
+        }
       }
+    } catch (error) {
+      signal.throwIfAborted();
+      const failure = [...responses].reverse().find(response => response.failed);
+      result = {
+        title: row.title,
+        isbn: row.isbn,
+        responses,
+        status: 'failed',
+        message: failure?.message ?? (error instanceof Error ? error.message : 'Catalog provider lookup failed.'),
+      };
     }
-    signal.throwIfAborted();
-    handledIsbns.add(canonical);
-    handledEditions.add(edition.editionId);
+    resultsByIndex.set(index, result);
+    completed++;
+    notify(book, undefined, responses);
+  }
+
+  const ordered = rows.map((row, index) => {
+    const result = resultsByIndex.get(index);
+    if (!result) throw new Error(`The import did not produce a result for row ${index + 1}.`);
     return result;
-  }
-
-  // Report bulk results and skipped rows before waiting for any catalog lookup.
-  // The normal catalog and add paths share the same upstream rate limit.
-  for (const lookup of [false, true]) {
-    for (const [index, row] of rows.entries()) {
-      if ((bulkByRow.get(index)?.status === 'needsLookup') !== lookup) continue;
-      signal.throwIfAborted();
-      const { title, isbn } = row;
-      const responses: ImportResponse[] = [];
-      let result: ImportResult;
-      try {
-        const entry = prepared[index];
-        result = 'reading' in entry
-          ? { title, isbn, responses, status: await importRow(row, index, entry, responses) }
-          : { title, isbn, responses, ...entry };
-      } catch (error) {
-        result = { title, isbn, responses, status: 'failed', message: responses.some(response => response.failed)
-          ? undefined : error instanceof Error ? error.message : 'Catalog lookup failed.' };
-      }
-      signal.throwIfAborted();
-      onResult(result);
-    }
-  }
+  });
+  for (const result of ordered) onResult(result);
+  return ordered;
 }

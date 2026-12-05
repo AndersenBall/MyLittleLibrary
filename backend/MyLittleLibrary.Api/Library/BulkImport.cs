@@ -11,7 +11,13 @@ public sealed class BulkImportRequest
 
 public sealed class BulkImportRow
 {
-    public required string Isbn { get; init; }
+    public string? Isbn { get; init; } // Lookup only, not a personal copy field.
+    public string? WorkId { get; init; } // Set when the browser resolved the work from the catalog.
+    public string? EditionId { get; init; } // A single resolved catalog suggestion, not a personal field.
+    public string? PersonalIsbn { get; init; }
+    public string? CoverUrl { get; init; }
+    public int? PageCount { get; init; }
+    public EditionFormat? Format { get; init; }
     public required bool IsOwned { get; init; }
     public required ReadingState State { get; init; }
     public decimal? Rating { get; init; }
@@ -35,180 +41,129 @@ public sealed class BulkImportResult
 public static class BulkImportHandler
 {
     public static async Task<Ok<BulkImportResponse>> Import(
-        BulkImportRequest input, ClaimsPrincipal user, IDocumentStore store, ILogger<BulkImportRequest> logger, CancellationToken ct)
+        BulkImportRequest input, ClaimsPrincipal user, IDocumentStore store, OpenLibraryClient catalog,
+        ILogger<BulkImportRequest> logger, CancellationToken ct)
     {
         var rows = input.Rows ?? [];
         var results = new BulkImportResult[rows.Length];
         var ownerKey = LibraryAuthentication.OwnerKey(user);
+        var lookupIsbns = rows.Select(row => row?.WorkId is null ? Isbn.Normalize(row?.Isbn) : null).ToArray();
 
         using var session = store.OpenAsyncSession();
-        var requestedIsbns = rows.Select(row => Isbn13(row?.Isbn)).OfType<string>().Distinct().ToArray();
-        var isbn10s = requestedIsbns.Where(isbn => isbn.StartsWith("978", StringComparison.Ordinal))
-            .Select(Isbn10).ToArray();
-        var editions = requestedIsbns.Length == 0 ? [] : await session.Advanced.AsyncDocumentQuery<LibraryEdition>()
-            .OpenSubclause().WhereIn(nameof(LibraryEdition.Isbn13), requestedIsbns)
-            .OrElse().WhereIn(nameof(LibraryEdition.Isbn10), isbn10s).CloseSubclause()
-            .WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
-        var workIds = editions.Select(edition => edition.WorkId).Distinct(StringComparer.Ordinal).ToArray();
-        var works = workIds.Length == 0
-            ? new Dictionary<string, LibraryBook>(StringComparer.Ordinal)
-            : await session.LoadAsync<LibraryBook>(workIds.Select(LibraryBook.DocumentId), ct);
-
-        var candidatesByIsbn = new Dictionary<string, List<StoredEdition>>(StringComparer.Ordinal);
-        foreach (var edition in editions)
-        {
-            var canonicalIsbns = edition.Isbn10.Concat(edition.Isbn13)
-                .Select(Isbn13)
-                .OfType<string>()
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            if (canonicalIsbns.Length == 0) continue;
-
-            var stored = new StoredEdition(edition, works.TryGetValue(LibraryBook.DocumentId(edition.WorkId), out var work) ? work : null);
-            foreach (var isbn in canonicalIsbns)
-            {
-                if (!candidatesByIsbn.TryGetValue(isbn, out var candidates))
-                    candidatesByIsbn.Add(isbn, candidates = []);
-                candidates.Add(stored);
-            }
-        }
-
-        var ownerEditionIds = editions
-            .Select(edition => edition.EditionId)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        var libraryEntries = ownerEditionIds.Length == 0
-            ? new Dictionary<string, LibraryEntry>(StringComparer.Ordinal)
-            : await session.LoadAsync<LibraryEntry>(ownerEditionIds.Select(editionId => LibraryEntry.DocumentId(ownerKey, editionId)), ct);
-        var readEntries = ownerEditionIds.Length == 0
-            ? new Dictionary<string, ReadingHistoryEntry>(StringComparer.Ordinal)
-            : await session.LoadAsync<ReadingHistoryEntry>(ownerEditionIds.Select(editionId => ReadingHistoryEntry.DocumentId(ownerKey, editionId)), ct);
-
-        var savedEditions = new HashSet<string>(StringComparer.Ordinal);
-        var now = DateTimeOffset.UtcNow;
+        var editions = await Isbn.FindEditionsAsync(session, lookupIsbns.OfType<string>(), ct);
+        var workDocumentIds = editions.Select(edition => LibraryBook.DocumentId(edition.WorkId)).Distinct().ToArray();
+        var works = workDocumentIds.Length == 0 ? [] : await session.LoadAsync<LibraryBook>(workDocumentIds, ct);
+        var candidatesByIsbn = editions.SelectMany(edition => edition.Isbn10.Concat(edition.Isbn13)
+                .Select(Isbn.Normalize).OfType<string>().Distinct().Select(isbn => (isbn, edition)))
+            .ToLookup(match => match.isbn, match => match.edition, StringComparer.Ordinal);
 
         for (var index = 0; index < rows.Length; index++)
         {
             ct.ThrowIfCancellationRequested();
             var row = rows[index];
-            var isbn = Isbn13(row?.Isbn);
-            if (row is null || isbn is null)
+            if (row is null)
             {
-                results[index] = Failed("A valid ISBN-13 is required.");
+                results[index] = Failed("The import row is missing.");
                 continue;
             }
             var finishDate = ReadingHistoryHandler.FinishDateOnCreate(row.State, row.FinishDate);
-            if (ReadingHistoryHandler.ValidateState(row.State, row.Rating, null, row.StartDate, finishDate) is { } error)
+            if (ReadingHistoryHandler.ValidateState(row.State, row.Rating, null, row.StartDate, finishDate) is { } readingError)
             {
-                results[index] = Failed(error);
+                results[index] = Failed(readingError);
+                continue;
+            }
+            var supplied = new CopyDetails
+            {
+                CoverUrl = row.CoverUrl, PageCount = row.PageCount, Format = row.Format, Isbn = row.PersonalIsbn
+            };
+            if (!supplied.TryNormalize(out var copy, out var copyError))
+            {
+                results[index] = Failed(copyError!);
                 continue;
             }
 
-            if (!candidatesByIsbn.TryGetValue(isbn, out var candidates))
+            var workId = row.WorkId?.Trim();
+            if (workId is null)
             {
-                results[index] = new() { Status = "needsLookup" };
-                continue;
-            }
-            var distinctCandidates = candidates
-                .GroupBy(candidate => candidate.Edition.EditionId, StringComparer.Ordinal)
-                .Select(group => group.First())
-                .ToArray();
-            if (distinctCandidates.Length != 1)
-            {
-                results[index] = Failed("More than one stored edition matched this ISBN.");
-                continue;
-            }
-
-            var match = distinctCandidates[0];
-            if (match.Work is null)
-            {
-                results[index] = new() { Status = "needsLookup" };
-                continue;
-            }
-
-            var editionId = match.Edition.EditionId;
-            var libraryId = LibraryEntry.DocumentId(ownerKey, editionId);
-            var historyId = ReadingHistoryEntry.DocumentId(ownerKey, editionId);
-            if (savedEditions.Contains(editionId) || libraryEntries.GetValueOrDefault(libraryId) is not null ||
-                readEntries.GetValueOrDefault(historyId) is not null)
-            {
-                results[index] = new() { Status = "existing" };
-                continue;
+                if (lookupIsbns[index] is not { } isbn)
+                {
+                    results[index] = new() { Status = "needsLookup" };
+                    continue;
+                }
+                // Use work ID order, not RavenDB's unspecified order for matching editions.
+                var match = candidatesByIsbn[isbn]
+                    .Where(edition => works.GetValueOrDefault(LibraryBook.DocumentId(edition.WorkId)) is not null)
+                    .GroupBy(edition => edition.WorkId, StringComparer.Ordinal)
+                    .OrderBy(group => group.Key, StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (match is null)
+                {
+                    results[index] = new() { Status = "needsLookup" };
+                    continue;
+                }
+                workId = match.Key;
+                var cover = new CopyDetails { CoverUrl = Agreed(match.Select(edition => edition.CoverUrl)) };
+                var suggestedCover = cover.TryNormalize(out var normalizedCover, out _) ? normalizedCover.CoverUrl : null;
+                var pages = Agreed(match.Select(edition => edition.PageCount));
+                copy = new CopyDetails
+                {
+                    CoverUrl = copy.CoverUrl ?? suggestedCover,
+                    PageCount = copy.PageCount ?? (pages > 0 ? pages : null),
+                    Format = copy.Format ?? Agreed(match.Select(edition => edition.Format)),
+                    Isbn = copy.Isbn
+                };
             }
 
             try
             {
-                // One transaction per book. Empty change vectors make both writes create-only.
-                using var writeSession = store.OpenAsyncSession();
-                if (row.IsOwned)
-                    await writeSession.StoreAsync(new LibraryEntry
+                // The same create-only transaction handles both cached matches and resolved catalog rows.
+                var saved = await BookStore.SaveAsync(workId, row.EditionId, ownerKey, store, catalog, logger,
+                    row.IsOwned ? () =>
                     {
-                        OwnerKey = ownerKey,
-                        EditionId = LibraryEdition.DocumentId(editionId),
-                        AddedAt = now
-                    }, string.Empty, libraryId, ct);
-
-                await writeSession.StoreAsync(new ReadingHistoryEntry
+                        var entry = new LibraryEntry { OwnerKey = ownerKey, WorkId = workId, AddedAt = DateTimeOffset.UtcNow };
+                        entry.SetCopy(copy);
+                        return entry;
+                    } : null,
+                    () =>
+                    {
+                        var entry = new ReadingHistoryEntry
+                        {
+                            OwnerKey = ownerKey, WorkId = workId, State = row.State,
+                            Rating = row.Rating, StartDate = row.StartDate, FinishDate = finishDate
+                        };
+                        entry.SetCopy(copy);
+                        return entry;
+                    }, ct);
+                results[index] = new()
                 {
-                    OwnerKey = ownerKey,
-                    WorkId = match.Edition.WorkId,
-                    EditionId = editionId,
-                    State = row.State,
-                    Rating = row.Rating,
-                    StartDate = row.StartDate,
-                    FinishDate = finishDate
-                }, string.Empty, historyId, ct);
-                await writeSession.SaveChangesAsync(ct);
-                savedEditions.Add(editionId);
-                results[index] = new() { Status = row.IsOwned ? "libraryAndHistory" : "historyOnly" };
+                    Status = (saved.ShelfCreated, saved.HistoryCreated) switch
+                    {
+                        (true, true) => "libraryAndHistory",
+                        (true, false) => "libraryOnly",
+                        (false, true) => "historyOnly",
+                        _ => "existing"
+                    }
+                };
             }
-            catch (ConcurrencyException)
+            catch (BookWriteException ex)
             {
-                results[index] = Failed("The library changed while this book was being imported.");
+                results[index] = Failed(ex.Message);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is (RavenException or HttpRequestException or TimeoutException))
             {
-                logger.LogWarning(ex, "Could not save bulk import row for edition {EditionId}", editionId);
-                results[index] = Failed("Could not save this book to your lists.");
+                logger.LogWarning(ex, "Could not save bulk import row for work {WorkId}", workId);
+                results[index] = Failed("Could not save this work to your lists.");
             }
         }
 
         return TypedResults.Ok(new BulkImportResponse { Results = results });
     }
 
+    private static T? Agreed<T>(IEnumerable<T> values)
+    {
+        var distinct = values.Distinct().Take(2).ToArray();
+        return distinct.Length == 1 ? distinct[0] : default;
+    }
+
     private static BulkImportResult Failed(string message) => new() { Status = "failed", Message = message };
-
-    private static string? Isbn13(string? value)
-    {
-        if (value is null) return null;
-        var isbn = string.Concat(value.Where(c => !char.IsWhiteSpace(c) && c != '-')).ToUpperInvariant();
-        string digits;
-        if (isbn.Length == 10 && isbn.All(c => c is >= '0' and <= '9' || c == 'X'))
-        {
-            if (isbn[..9].Any(c => c == 'X')) return null;
-            var sum10 = isbn.Select((character, index) => (character == 'X' ? 10 : character - '0') * (10 - index)).Sum();
-            if (sum10 % 11 != 0) return null;
-            digits = "978" + isbn[..9];
-        }
-        else if (isbn.Length == 13 && (isbn.StartsWith("978", StringComparison.Ordinal) || isbn.StartsWith("979", StringComparison.Ordinal)) && isbn.All(c => c is >= '0' and <= '9'))
-        {
-            digits = isbn;
-        }
-        else return null;
-
-        var sum13 = digits[..12].Select((character, index) => (character - '0') * (index % 2 == 0 ? 1 : 3)).Sum();
-        var check = (10 - sum13 % 10) % 10;
-        if (digits.Length == 12) return digits + check;
-        return digits[^1] - '0' == check ? digits : null;
-    }
-
-    private static string Isbn10(string isbn13)
-    {
-        var digits = isbn13.Substring(3, 9);
-        var sum = digits.Select((digit, index) => (digit - '0') * (10 - index)).Sum();
-        var check = (11 - sum % 11) % 11;
-        return digits + (check == 10 ? "X" : check.ToString());
-    }
-
-    private sealed record StoredEdition(LibraryEdition Edition, LibraryBook? Work);
 }

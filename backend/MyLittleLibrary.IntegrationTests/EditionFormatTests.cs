@@ -17,11 +17,11 @@ public sealed class EditionFormatTests
     [InlineData("Digital Audiobook", EditionFormat.Audiobook)]
     [InlineData("EPUB with SOUND", EditionFormat.Audiobook)]
     [InlineData("Hardcover", EditionFormat.Print)]
-    [InlineData("unknown format", EditionFormat.Print)]
-    [InlineData("", EditionFormat.Print)]
-    [InlineData("   ", EditionFormat.Print)]
-    [InlineData(null, EditionFormat.Print)]
-    public async Task SearchProjectsOpenLibraryEditionFormat(string? physicalFormat, EditionFormat expected)
+    [InlineData("unknown format", null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public async Task SearchProjectsOpenLibraryEditionFormat(string? physicalFormat, EditionFormat? expected)
     {
         using var http = new HttpClient(new SearchResponse(physicalFormat)) { BaseAddress = new Uri("https://openlibrary.org/") };
         var catalog = new OpenLibraryClient(http, new CatalogRateLimit(hasContact: false));

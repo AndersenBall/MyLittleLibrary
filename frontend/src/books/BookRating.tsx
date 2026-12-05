@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiMessage, type ReadingHistoryInput, type ReadingState } from '../api/api';
+import { apiMessage, type CopyDetails, type ReadingHistoryInput, type ReadingState } from '../api/api';
+import { CopyFields, copyValues, type CopyOptions } from './CopyDetailsDialog';
 
 export const readingStateLabels: Record<ReadingState, string> = {
   ToBeRead: 'To Be Read',
@@ -24,12 +25,13 @@ export function Stars({ rating }: { rating: number }) {
   </span>;
 }
 
-export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, onClose, onSave }: {
+export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, copy, onClose, onSave }: {
   title: string;
   initialEntry?: ReadingHistoryInput;
   reviewOnly?: boolean;
+  copy?: CopyOptions;
   onClose: () => void;
-  onSave: (entry: ReadingHistoryInput) => Promise<void>;
+  onSave: (entry: ReadingHistoryInput, copy: CopyDetails) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<ReadingState>(initialEntry?.state ?? 'Read');
@@ -37,6 +39,7 @@ export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, 
   const [reviewComment, setReviewComment] = useState(initialEntry?.reviewComment ?? '');
   const [startDate, setStartDate] = useState(initialEntry?.startDate ?? '');
   const [finishDate, setFinishDate] = useState(() => initialEntry ? initialEntry.finishDate ?? '' : new Date().toISOString().slice(0, 10));
+  const [copyDetails, setCopyDetails] = useState(() => copy ? copyValues(copy.initial) : {});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const editing = initialEntry !== undefined;
@@ -66,7 +69,7 @@ export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, 
           state,
           ...(state !== 'ToBeRead' && { startDate: startDate || null }),
           ...(showReview && { rating, reviewComment: reviewComment.trim() || null, finishDate: finishDate || null }),
-        });
+        }, copyDetails);
         close();
       }
       catch (error) {
@@ -111,6 +114,7 @@ export function ReadingHistoryDialog({ title, initialEntry, reviewOnly = false, 
           <textarea rows={3} maxLength={2000} value={reviewComment} disabled={saving} onChange={event => setReviewComment(event.target.value)} />
         </label>
       </>}
+      {copy && <CopyFields value={copyDetails} suggestions={copy.suggestions} onChange={setCopyDetails} disabled={saving} />}
       {error && <p className="form-message" role="alert">{error}</p>}
       <div className="rating-actions">
         <button className="button button-secondary" type="button" disabled={saving} onClick={close}>Cancel</button>
