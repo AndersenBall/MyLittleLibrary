@@ -19,7 +19,8 @@ public static class LibraryHandler
         var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
         if (work is null) return TypedResults.NotFound();
         var history = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
-        return TypedResults.Ok(BookDetails.From(work, shelf.CoverUrl, shelf.PageCount, shelf.Format, shelf.Isbn, true, history));
+        var editions = await LibraryEdition.LoadForWorksAsync(session, [work.WorkId], ct);
+        return TypedResults.Ok(BookDetails.From(work, shelf.CoverUrl, shelf.PageCount, shelf.Format, shelf.Isbn, true, history, editions));
     }
 
     public static async Task<Ok<IReadOnlyList<GalleryBook>>> GetBooks(

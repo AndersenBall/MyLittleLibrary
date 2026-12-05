@@ -59,11 +59,8 @@ public static class CatalogHandler
         var storedIds = storedWorks.Values.OfType<LibraryBook>().Select(work => work.WorkId).ToHashSet(StringComparer.Ordinal);
         if (storedIds.Count == 0) return works;
 
-        var editions = await session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByWork>()
-            .WhereIn(nameof(LibraryEdition.WorkId), storedIds)
-            .WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
-        var byWork = editions.OrderBy(edition => edition.EditionId, StringComparer.Ordinal)
-            .ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
+        var editions = await LibraryEdition.LoadForWorksAsync(session, storedIds, ct);
+        var byWork = editions.ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
         return works.Select(work => storedIds.Contains(work.WorkId)
             ? work with { Editions = byWork[work.WorkId].ToArray(), UsesStoredEditions = true }
             : work).ToArray();

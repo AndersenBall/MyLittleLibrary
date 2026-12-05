@@ -154,7 +154,8 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
     </>}
   </dialog>
   {copyOpen && details && <CopyDetailsDialog title={title} heading={action.kind === 'edit-copy' ? 'Edit copy details' : 'Add to Library'}
-    initial={action.kind === 'add-library' ? { ...details, format: details.format ?? 'Print' } : details} onClose={dismissAction} onSave={async copy => {
+    initial={action.kind === 'add-library' ? { ...details, format: details.format ?? 'Print' } : details}
+    suggestions={details.editions} onClose={dismissAction} onSave={async copy => {
       if (action.kind === 'add-library') {
         await api.addLibraryBook(workId, copy);
         setDetails({ ...details, inLibrary: true });
@@ -166,7 +167,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
       }
     }} />}
   {ratingOpen && details && <ReadingHistoryDialog title={title} reviewOnly={action.kind === 'edit-review'}
-    copy={action.kind === 'mark-read' ? { initial: { ...details, format: details.format ?? 'Print' } } : undefined}
+    copy={action.kind === 'mark-read' ? { initial: { ...details, format: details.format ?? 'Print' }, suggestions: details.editions } : undefined}
     initialEntry={readingState ? { ...details, state: readingState } : undefined} onClose={dismissAction}
     onSave={async ({ state, ...review }, copy) => {
       if (action.kind === 'mark-read') {
