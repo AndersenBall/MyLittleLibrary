@@ -73,6 +73,16 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .review-field { display: grid; gap: 6px; margin-bottom: 16px; }
 .review-field :is(input, textarea, select) { font: inherit; color: inherit; padding: 8px; border: 1px solid #b8c3ba; border-radius: 6px; }
 .review-field textarea { resize: vertical; }
+.editable-dropdown { display: flex; border: 1px solid #b8c3ba; border-radius: 6px; background: white; }
+.editable-dropdown:focus-within { outline: 2px solid #315c4d; outline-offset: 1px; }
+.review-field .editable-dropdown input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; }
+.editable-dropdown input::placeholder { color: inherit; opacity: 1; }
+.editable-dropdown-toggle { display: grid; place-items: center; width: 1.5rem; padding: 0; border: 0; border-radius: 0 5px 5px 0; background: transparent; color: inherit; }
+.editable-dropdown-toggle::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.editable-dropdown-menu { max-height: 10rem; overflow: auto; margin: -6px 0 0; padding: 0; list-style: none; border: 1px solid #777; background: white; }
+.editable-dropdown-menu li { padding: .3rem .6rem; }
+.editable-dropdown-menu [role='option'] { cursor: pointer; }
+.editable-dropdown-menu [role='option']:hover, .editable-dropdown-menu [aria-selected='true'] { color: white; background: #1966cc; }
 .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rating-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .copy-fields { margin: 0 0 16px; padding: 8px 0 0; min-width: 0; border: 0; }
