@@ -839,6 +839,7 @@
       },
       "BookDetails": {
         "required": [
+          "editions",
           "inLibrary",
           "readingState",
           "work"
@@ -847,6 +848,12 @@
         "properties": {
           "work": {
             "$ref": "#/components/schemas/LibraryBook"
+          },
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEdition"
+            }
           },
           "coverUrl": {
             "type": "string",

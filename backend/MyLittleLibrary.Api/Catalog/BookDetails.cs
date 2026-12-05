@@ -1,6 +1,7 @@
 public sealed class BookDetails
 {
     public required LibraryBook Work { get; init; }
+    public required CatalogEdition[] Editions { get; init; }
     public string? CoverUrl { get; init; }
     public int? PageCount { get; init; }
     public EditionFormat? Format { get; init; }
@@ -13,9 +14,10 @@ public sealed class BookDetails
     public DateOnly? FinishDate { get; init; }
 
     public static BookDetails From(LibraryBook work, string? coverUrl, int? pageCount, EditionFormat? format,
-        string? isbn, bool inLibrary, ReadingHistoryEntry? history) => new()
+        string? isbn, bool inLibrary, ReadingHistoryEntry? history, IReadOnlyList<LibraryEdition> editions) => new()
     {
         Work = work,
+        Editions = editions.Select(edition => edition.ToSuggestion()).ToArray(),
         CoverUrl = coverUrl,
         PageCount = pageCount,
         Format = format,
