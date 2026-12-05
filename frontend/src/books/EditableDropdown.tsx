@@ -29,6 +29,13 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
         onClick={() => { if (!open && options.length) show(''); }}
         onChange={event => { onChange(event.currentTarget.value, event.currentTarget); show(event.currentTarget.value); }}
         onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            if (open && matches[active]) choose(matches[active]);
+            setQuery(null);
+            event.currentTarget.blur();
+            return;
+          }
           if (!options.length) return;
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
@@ -38,8 +45,6 @@ export function EditableDropdown({ label, value, options, onChange, numeric = fa
               setActive(next);
               document.getElementById(`${id}-option-${next}`)?.scrollIntoView({ block: 'nearest' });
             }
-          } else if (event.key === 'Enter' && open && matches[active]) {
-            event.preventDefault(); choose(matches[active]);
           } else if (event.key === 'Escape' && open) {
             event.preventDefault(); setQuery(null);
           }
