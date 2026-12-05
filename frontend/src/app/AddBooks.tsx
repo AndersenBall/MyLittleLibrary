@@ -34,7 +34,7 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
   }
   const suggestions = [...distinctSuggestions.values()];
   const options: CopyOptions = {
-    initial: { coverUrl: selected?.coverUrl ?? suggestions.find(edition => edition.coverUrl)?.coverUrl, pageCount: selected?.pageCount, format: selected?.format },
+    initial: { coverUrl: selected?.coverUrl ?? suggestions.find(edition => edition.coverUrl)?.coverUrl, pageCount: selected?.pageCount, format: selected?.format ?? 'Print' },
     suggestions,
   };
 
