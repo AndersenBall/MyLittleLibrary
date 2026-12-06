@@ -16,7 +16,7 @@ public static class CatalogHandler
         try
         {
             works = isbn is not null ? await FindStoredWorks(isbn, store, ct) : [];
-            if (works.Length == 0) works = await catalog.SearchAsync(query, ct);
+            if (works.Length == 0) works = await catalog.SearchAsync(query, isbn, ct);
         }
         catch (CatalogUnavailableException ex)
         {
