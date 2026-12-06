@@ -69,7 +69,7 @@ public static class CatalogHandler
     private static async Task<CatalogWork[]> FindStoredWorks(string isbn, IDocumentStore store, CancellationToken ct)
     {
         using var session = store.OpenAsyncSession();
-        var editions = await Isbn.FindEditionsAsync(session, [isbn], ct);
+        var editions = await LibraryEdition.LoadByIsbnsAsync(session, [isbn], ct);
         if (editions.Count == 0) return [];
         var byWork = editions.GroupBy(edition => edition.WorkId, StringComparer.Ordinal).ToArray();
         var works = await session.LoadAsync<LibraryBook>(byWork.Select(group => LibraryBook.DocumentId(group.Key)), ct);

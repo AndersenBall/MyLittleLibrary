@@ -37,6 +37,18 @@ public sealed class LibraryEdition
         return editions.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).ToArray();
     }
 
+    internal static Task<List<LibraryEdition>> LoadByIsbnsAsync(
+        IAsyncDocumentSession session, IEnumerable<string> canonicalIsbns, CancellationToken ct)
+    {
+        var isbn13s = canonicalIsbns.Distinct(StringComparer.Ordinal).ToArray();
+        if (isbn13s.Length == 0) return Task.FromResult(new List<LibraryEdition>());
+        var isbn10s = isbn13s.Where(isbn => isbn.StartsWith("978", StringComparison.Ordinal)).Select(Isbn.To10).ToArray();
+        var query = session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByIsbn>()
+            .OpenSubclause().WhereIn(nameof(Isbn13), isbn13s);
+        if (isbn10s.Length > 0) query.OrElse().WhereIn(nameof(Isbn10), isbn10s);
+        return query.CloseSubclause().WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
+    }
+
     public static LibraryEdition From(CatalogEdition edition, string workId) => new()
     {
         EditionId = edition.EditionId,
@@ -56,4 +68,10 @@ public sealed class LibraryEdition
 internal sealed class LibraryEditionsByWork : AbstractIndexCreationTask<LibraryEdition>
 {
     public LibraryEditionsByWork() => Map = editions => from edition in editions select new { edition.WorkId };
+}
+
+// Register at startup rather than letting the first ISBN lookup create an auto-index.
+internal sealed class LibraryEditionsByIsbn : AbstractIndexCreationTask<LibraryEdition>
+{
+    public LibraryEditionsByIsbn() => Map = editions => from edition in editions select new { edition.Isbn10, edition.Isbn13 };
 }

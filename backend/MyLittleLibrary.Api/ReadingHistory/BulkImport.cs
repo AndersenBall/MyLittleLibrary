@@ -15,7 +15,7 @@ public static class BulkImportHandler
         var lookupIsbns = rows.Select(row => row?.WorkId is null ? Isbn.Normalize(row?.Isbn) : null).ToArray();
 
         using var session = store.OpenAsyncSession();
-        var editions = await Isbn.FindEditionsAsync(session, lookupIsbns.OfType<string>(), ct);
+        var editions = await LibraryEdition.LoadByIsbnsAsync(session, lookupIsbns.OfType<string>(), ct);
         var workDocumentIds = editions.Select(edition => LibraryBook.DocumentId(edition.WorkId)).Distinct().ToArray();
         var works = workDocumentIds.Length == 0 ? [] : await session.LoadAsync<LibraryBook>(workDocumentIds, ct);
         var candidatesByIsbn = editions.SelectMany(edition => edition.Isbn10.Concat(edition.Isbn13)
