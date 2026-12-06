@@ -7,7 +7,6 @@ namespace MyLittleLibrary.IntegrationTests;
 public sealed class StatsTests
 {
     private const string StatsPath = "/api/stats";
-    private const string BooksPath = "/api/library/books";
     private const string ReadingPath = "/api/reading-history/books";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,7 +32,7 @@ public sealed class StatsTests
     }
 
     [Fact]
-    public async Task StatsUseHistorySnapshotsAndWorkGenresWithTheReadAndFinishDateRules()
+    public async Task StatsUseUnifiedEntriesAndCurrentCopyWithReadAndFinishDateRules()
     {
         await using var api = new ApiScenario();
         using var bob = api.CreateClient("Bob");
@@ -44,18 +43,16 @@ public sealed class StatsTests
         var pastYearStart = today.AddYears(-1);
         var future = today.AddDays(1);
 
-        await CreateShelfAsync(api.Client, "OL1W", 250);
-        await CreateShelfAsync(api.Client, "OL2W", 400);
-        await CreateShelfAsync(bob, "OL2W", 999);
-
-        await CreateHistoryAsync(api.Client, "OL1W", ReadingState.Read, 250, firstOfYear);
-        await CreateHistoryAsync(api.Client, "OL2W", ReadingState.DidNotFinish, 400, today);
-        await CreateHistoryAsync(api.Client, "OL3W", ReadingState.Read, 900, pastYearStart.AddDays(-1));
-        await CreateHistoryAsync(api.Client, "OL4W", ReadingState.Read, 500, future);
-        await CreateHistoryAsync(api.Client, "OL5W", ReadingState.Read, null, null);
+        await SaveAsync(api.Client, true, null, "OL1W", 250);
+        await SaveAsync(api.Client, true, null, "OL2W", 400);
+        await SaveAsync(bob, true, ReadingState.Read, "OL2W", 700);
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL1W", 250, finishDate: firstOfYear, expected: HttpStatusCode.OK);
+        await SaveAsync(api.Client, false, ReadingState.DidNotFinish, "OL2W", 400, finishDate: today, expected: HttpStatusCode.OK);
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL3W", 900, finishDate: pastYearStart.AddDays(-1));
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL4W", 500, finishDate: future);
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL5W", null, finishDate: null);
         using var clearFinish = await api.Client.PutAsJsonAsync($"{ReadingPath}/OL5W", new { state = ReadingState.Read }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, clearFinish.StatusCode);
-        await CreateHistoryAsync(bob, "OL2W", ReadingState.Read, 700, today);
 
         var stats = await GetStatsAsync(api.Client);
         Assert.Equal(today.Year, stats.Year);
@@ -70,25 +67,25 @@ public sealed class StatsTests
         Assert.Equal(["Fantasy"], stats.Genres.Select(genre => genre.Name));
         Assert.Equal([1], stats.Genres.Select(genre => genre.Count));
 
-        // Shelf copy edits do not change eligible pages; history copy edits do.
-        using var shelfCopy = await api.Client.PutAsJsonAsync("/api/library/books/OL1W/copy", new
+        // Copy is shared by the shelf and history membership, so either view changes the current pages-read total.
+        using var shelfCopy = await api.Client.PutAsJsonAsync($"{ReadingPath}/OL1W/copy", new
         {
             coverUrl = (string?)null,
             pageCount = 999,
             format = (EditionFormat?)null,
             isbn = (string?)null
         }, Ct);
-        Assert.True(shelfCopy.IsSuccessStatusCode);
-        Assert.Equal(250, (await GetStatsAsync(api.Client)).PagesRead);
+        Assert.Equal(HttpStatusCode.OK, shelfCopy.StatusCode);
+        Assert.Equal(999, (await GetStatsAsync(api.Client)).PagesRead);
 
-        using var historyCopy = await api.Client.PutAsJsonAsync("/api/reading-history/books/OL1W/copy", new
+        using var historyCopy = await api.Client.PutAsJsonAsync($"{ReadingPath}/OL1W/copy", new
         {
             coverUrl = (string?)null,
             pageCount = 260,
             format = (EditionFormat?)null,
             isbn = (string?)null
         }, Ct);
-        Assert.True(historyCopy.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.OK, historyCopy.StatusCode);
         Assert.Equal(260, (await GetStatsAsync(api.Client)).PagesRead);
 
         var otherStats = await GetStatsAsync(bob);
@@ -109,8 +106,8 @@ public sealed class StatsTests
         await SeedWorksAsync(api);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        await CreateHistoryAsync(api.Client, "OL1W", ReadingState.DidNotFinish, 700, today);
-        await CreateHistoryAsync(api.Client, "OL2W", ReadingState.CurrentlyReading, 800, null);
+        await SaveAsync(api.Client, false, ReadingState.DidNotFinish, "OL1W", 700, finishDate: today);
+        await SaveAsync(api.Client, false, ReadingState.CurrentlyReading, "OL2W", 800, finishDate: null);
         var stats = await GetStatsAsync(api.Client);
 
         Assert.Equal(0, stats.BooksRead);
@@ -146,24 +143,13 @@ public sealed class StatsTests
         await session.SaveChangesAsync(Ct);
     }
 
-    private static async Task CreateShelfAsync(HttpClient client, string workId, int pageCount)
-    {
-        using var response = await client.PostAsJsonAsync(BooksPath, new
-        {
-            workId,
-            pageCount,
-            coverUrl = (string?)null,
-            format = EditionFormat.Print,
-            isbn = (string?)null
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-    }
-
-    private static async Task CreateHistoryAsync(HttpClient client, string workId, ReadingState state, int? pageCount, DateOnly? finishDate)
+    private static async Task SaveAsync(HttpClient client, bool inLibrary, ReadingState? state, string workId, int? pageCount,
+        DateOnly? finishDate = null, HttpStatusCode expected = HttpStatusCode.Created)
     {
         using var response = await client.PostAsJsonAsync(ReadingPath, new
         {
             workId,
+            inLibrary,
             state,
             pageCount,
             finishDate,
@@ -171,7 +157,7 @@ public sealed class StatsTests
             format = (EditionFormat?)null,
             isbn = (string?)null
         }, Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     private static async Task<LibraryStats> GetStatsAsync(HttpClient client)

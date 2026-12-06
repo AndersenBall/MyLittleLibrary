@@ -5,22 +5,15 @@ using Raven.Client.Exceptions;
 
 internal static class BookStore
 {
-    // Missing catalog documents and the requested personal entries commit together.
-    public static async Task<(LibraryBook Work, LibraryEntry? Shelf, ReadingHistoryEntry? History,
-        bool ShelfCreated, bool HistoryCreated)> SaveAsync(
-        string workId,
-        string? editionId,
-        string ownerKey,
-        IDocumentStore store,
-        OpenLibraryClient catalog,
-        ILogger logger,
-        Func<LibraryEntry>? createShelf,
-        Func<ReadingHistoryEntry>? createHistory,
-        CancellationToken ct)
+    // Catalog documents and the personal book commit together.
+    public static async Task<(LibraryBook Work, ReadingHistoryEntry Entry, bool Created, bool LibraryAdded, bool HistoryAdded)> SaveAsync(
+        ReadingHistoryEntry requested, string? editionId, IDocumentStore store, OpenLibraryClient catalog,
+        ILogger logger, CancellationToken ct)
     {
-        workId = workId?.Trim() ?? string.Empty;
+        var workId = requested.WorkId;
         if (!LibraryBook.IsValidWorkId(workId))
             throw new BookWriteException("A valid Open Library work ID is required.", 400);
+        var entryId = ReadingHistoryEntry.DocumentId(requested.OwnerKey, workId);
 
         editionId = editionId?.Trim();
         if (editionId is not null && !LibraryEdition.IsValidEditionId(editionId))
@@ -34,27 +27,19 @@ internal static class BookStore
             using var session = store.OpenAsyncSession();
             session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
             var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
-            var shelf = createShelf is null
-                ? null
-                : await session.LoadAsync<LibraryEntry>(LibraryEntry.DocumentId(ownerKey, workId), ct);
-            var history = createHistory is null
-                ? null
-                : await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
+            var entry = await session.LoadAsync<ReadingHistoryEntry>(entryId, ct);
+            var libraryAdded = requested.AddedToLibraryAt is not null && entry?.AddedToLibraryAt is null;
+            var historyAdded = requested.State is not null && entry?.State is null;
+            if (work is { EditionsImported: true } && entry is not null && !libraryAdded && !historyAdded)
+                return (work, entry, false, false, false);
 
-            if (work is { EditionsImported: true } &&
-                (createShelf is null || shelf is not null) && (createHistory is null || history is not null))
-                return (work, shelf, history, false, false);
-
-            var workCreated = false;
-            var shelfCreated = false;
-            var historyCreated = false;
+            var workCreated = work is null;
 
             if (work is null)
             {
                 importedWork ??= await LoadWorkAsync(workId, catalog, ct);
                 work = importedWork;
                 await session.StoreAsync(work, string.Empty, LibraryBook.DocumentId(workId), ct);
-                workCreated = true;
             }
 
             var selectedId = editionId is null ? null : LibraryEdition.DocumentId(editionId);
@@ -86,26 +71,24 @@ internal static class BookStore
                     await session.StoreAsync(importedEdition, string.Empty, selectedId, ct);
                 }
             }
-            if (createShelf is not null && shelf is null)
+            var created = entry is null;
+            if (entry is null)
             {
-                shelf = createShelf();
-                await session.StoreAsync(shelf, string.Empty, LibraryEntry.DocumentId(ownerKey, workId), ct);
-                shelfCreated = true;
+                entry = requested;
+                await session.StoreAsync(entry, string.Empty, entryId, ct);
             }
-
-            if (createHistory is not null && history is null)
+            else
             {
-                history = createHistory();
-                await session.StoreAsync(history, string.Empty, ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
-                historyCreated = true;
+                if (libraryAdded) entry.AddedToLibraryAt = requested.AddedToLibraryAt;
+                if (historyAdded) entry.SetReading(requested.State, requested.Rating, requested.ReviewComment,
+                    requested.StartDate, requested.FinishDate);
             }
-
 
             try
             {
                 await session.SaveChangesAsync(ct);
                 if (workCreated) _ = Task.Run(() => EnrichGenresAsync(workId, store, catalog, logger));
-                return (work, shelf, history, shelfCreated, historyCreated);
+                return (work, entry, created, libraryAdded, historyAdded);
             }
             catch (ConcurrencyException)
             {

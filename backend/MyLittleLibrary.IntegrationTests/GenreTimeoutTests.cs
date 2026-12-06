@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
-using Raven.Client.Documents.Operations;
 using Xunit;
 
 namespace MyLittleLibrary.IntegrationTests;
@@ -20,7 +18,11 @@ public sealed class GenreTimeoutTests
         using var response = await PostAsync(api, markRead, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal(4, await DocumentCountAsync(api));
-        if (!markRead) Assert.Single(await ShelfAsync(api));
+        using var gallery = await api.Client.GetAsync("/api/reading-history/books", Ct);
+        gallery.EnsureSuccessStatusCode();
+        var entry = Assert.Single((await gallery.Content.ReadFromJsonAsync<BookGalleryEntry[]>(Ct))!);
+        Assert.Equal(!markRead, entry.AddedToLibraryAt is not null);
+        Assert.Equal(markRead ? ReadingState.Read : (ReadingState?)null, entry.ReadingState);
 
         await api.Catalog.GenreLookupStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
         using (var session = api.Store.OpenAsyncSession())
@@ -83,7 +85,7 @@ public sealed class GenreTimeoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SuccessfulGenreRedirectsResolveForBothWorkEntryPaths(bool markRead)
+    public async Task SuccessfulGenreRedirectsResolveForBothUnifiedCreatePaths(bool markRead)
     {
         await using var api = new ApiScenario();
         api.Catalog.IncludeRedirectGenres = true;
@@ -100,21 +102,14 @@ public sealed class GenreTimeoutTests
 
     private static Task<HttpResponseMessage> PostAsync(ApiScenario api, bool markRead, CancellationToken cancellationToken)
     {
-        var body = new Dictionary<string, object?> { ["workId"] = WorkId };
-        if (markRead)
+        var body = new Dictionary<string, object?>
         {
-            body["state"] = ReadingState.Read;
-            body["rating"] = 5m;
-        }
-        return api.Client.PostAsJsonAsync(markRead ? "/api/reading-history/books" : "/api/library/books", body, cancellationToken);
-    }
-
-    private static async Task<JsonElement[]> ShelfAsync(ApiScenario api)
-    {
-        using var response = await api.Client.GetAsync("/api/library/books", Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var json = Assert.IsType<JsonElement>(await response.Content.ReadFromJsonAsync<JsonElement>(Ct));
-        return json.EnumerateArray().ToArray();
+            ["workId"] = WorkId,
+            ["inLibrary"] = !markRead,
+            ["state"] = markRead ? ReadingState.Read : null
+        };
+        if (markRead) body["rating"] = 5m;
+        return api.Client.PostAsJsonAsync("/api/reading-history/books", body, cancellationToken);
     }
 
     private static async Task WaitForGenresAsync(ApiScenario api, string[] expected)
@@ -138,6 +133,5 @@ public sealed class GenreTimeoutTests
     }
 
     private static async Task<long> DocumentCountAsync(ApiScenario api) =>
-        (await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct)).CountOfDocuments;
-
+        (await api.Store.Maintenance.SendAsync(new Raven.Client.Documents.Operations.GetStatisticsOperation(), Ct)).CountOfDocuments;
 }

@@ -8,7 +8,6 @@ namespace MyLittleLibrary.IntegrationTests;
 
 public sealed class LibraryFlowTests
 {
-    private const string BooksPath = "/api/library/books";
     private const string ReadingPath = "/api/reading-history/books";
     private const string WorkId = "OL10000W";
     private const string EditionId = "OL100001M";
@@ -24,10 +23,9 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario(query);
         api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
-        await CreateShelfAsync(api.Client, "https://example.test/personal.jpg", 999, null, null);
+        await SaveAsync(api.Client, inLibrary: true, state: null, coverUrl: "https://example.test/personal.jpg", pageCount: 999);
         using (var seed = api.Store.OpenAsyncSession())
         {
-            // Same title and author, but not the work ID returned by the provider.
             await seed.StoreAsync(new LibraryBook
             {
                 WorkId = "OL654W", Title = Title, Authors = [Author], Subjects = [], Series = []
@@ -76,231 +74,153 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
-    public async Task ColdWorkOnlySaveImportsEditionsAndShelfAndHistoryStayIndependent()
+    public async Task OneUnifiedEntryRetainsTheFirstCopyWhenTheOtherMembershipIsAdded()
     {
         await using var api = new ApiScenario(Title);
 
-        using var shelf = await api.Client.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            coverUrl = "https://example.test/alice-cover.jpg",
-            pageCount = 336,
-            format = EditionFormat.Print,
-            isbn = (string?)null
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, shelf.StatusCode);
-
-        using var history = await api.Client.PostAsJsonAsync(ReadingPath, new
-        {
-            workId = WorkId,
-            state = ReadingState.Read,
-            coverUrl = "https://example.test/read-cover.jpg",
-            pageCount = 336,
-            format = EditionFormat.Print,
-            isbn = Isbn,
-            rating = 4.5m,
-            reviewComment = "A classic"
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, history.StatusCode);
-
-        using var shelfRetry = await api.Client.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            coverUrl = "https://example.test/retry.jpg",
-            pageCount = 999,
-            format = EditionFormat.Ebook,
-            isbn = Isbn
-        }, Ct);
-        Assert.Equal(HttpStatusCode.OK, shelfRetry.StatusCode);
-        using var historyRetry = await api.Client.PostAsJsonAsync(ReadingPath, new
-        {
-            workId = WorkId,
-            state = ReadingState.DidNotFinish,
-            coverUrl = "https://example.test/retry-history.jpg",
-            pageCount = 999,
-            format = EditionFormat.Ebook,
-            isbn = (string?)null,
-            rating = 1m
-        }, Ct);
-        Assert.Equal(HttpStatusCode.OK, historyRetry.StatusCode);
+        using var library = await SaveResponseAsync(api.Client, true, null,
+            coverUrl: "https://example.test/alice-cover.jpg", pageCount: 336, format: EditionFormat.Print, isbn: null);
+        Assert.Equal(HttpStatusCode.Created, library.StatusCode);
+        using var history = await SaveResponseAsync(api.Client, false, ReadingState.Read,
+            coverUrl: "https://example.test/read-cover.jpg", pageCount: 999, format: EditionFormat.Ebook, isbn: Isbn,
+            rating: 4.5m, reviewComment: "A classic");
+        Assert.Equal(HttpStatusCode.OK, history.StatusCode);
 
         Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
         Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal));
-        Assert.Equal(5, await DocumentCountAsync(api));
+        Assert.Equal(4, await DocumentCountAsync(api));
+        var stored = Assert.Single(await HistoryDocumentsAsync(api));
+        Assert.Equal(WorkId, stored.WorkId);
+        Assert.NotNull(stored.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.Read, stored.State);
+        Assert.Equal(((string?)"https://example.test/alice-cover.jpg", (int?)336, (EditionFormat?)EditionFormat.Print, (string?)null),
+            (stored.CoverUrl, stored.PageCount, stored.Format, stored.Isbn));
 
-        var shelfItem = Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        Assert.Equal(WorkId, shelfItem.GetProperty("workId").GetString());
-        Assert.Equal("https://example.test/alice-cover.jpg", shelfItem.GetProperty("coverUrl").GetString());
-        Assert.Equal(336, shelfItem.GetProperty("pageCount").GetInt32());
-        Assert.Equal("Print", shelfItem.GetProperty("format").GetString());
-        Assert.Equal(JsonValueKind.Null, shelfItem.GetProperty("isbn").ValueKind);
+        var entry = Assert.Single(await GetEntriesAsync(api.Client));
+        Assert.Equal(WorkId, entry.WorkId);
+        Assert.NotNull(entry.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
+        Assert.Equal(((string?)"https://example.test/alice-cover.jpg", (int?)336, (EditionFormat?)EditionFormat.Print, (string?)null),
+            (entry.CoverUrl, entry.PageCount, entry.Format, entry.Isbn));
 
-        var readItem = Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        Assert.Equal(WorkId, readItem.GetProperty("workId").GetString());
-        Assert.Equal("Read", readItem.GetProperty("state").GetString());
-        Assert.Equal(336, readItem.GetProperty("pageCount").GetInt32());
-        Assert.Equal(Isbn, readItem.GetProperty("isbn").GetString());
-
-        var work = await GetJsonAsync(api.Client, $"{BooksPath}/{WorkId}");
-        Assert.Equal(WorkId, work.GetProperty("work").GetProperty("workId").GetString());
-        Assert.Equal(Title, work.GetProperty("work").GetProperty("title").GetString());
-        Assert.Equal(Author, Assert.Single(work.GetProperty("work").GetProperty("authors").EnumerateArray()).GetString());
-        Assert.False(work.TryGetProperty("edition", out _));
-        Assert.Equal(336, work.GetProperty("pageCount").GetInt32());
-
-        var historyDetails = await GetJsonAsync(api.Client, $"{ReadingPath}/{WorkId}");
-        Assert.Equal(336, historyDetails.GetProperty("pageCount").GetInt32());
-        Assert.Equal("Read", historyDetails.GetProperty("readingState").GetString());
-        Assert.Equal(4.5m, historyDetails.GetProperty("rating").GetDecimal());
+        var raw = await GetJsonAsync(api.Client, ReadingPath);
+        var rawEntry = Assert.Single(raw.EnumerateArray());
+        Assert.True(rawEntry.TryGetProperty("addedToLibraryAt", out var addedToLibraryAt));
+        Assert.NotEqual(JsonValueKind.Null, addedToLibraryAt.ValueKind);
+        Assert.True(rawEntry.TryGetProperty("readingState", out var readingState));
+        Assert.Equal("Read", readingState.GetString());
     }
 
     [Fact]
-    public async Task WarmWorkOnlyCreatesSucceedWhenCatalogIsUnavailableAndPreservePersonalValues()
+    public async Task AddingLibraryAfterHistoryPreservesHistoryCopyAndReadingMetadata()
+    {
+        await using var api = new ApiScenario(Title);
+        await SaveAsync(api.Client, inLibrary: false, state: ReadingState.Read,
+            coverUrl: "https://example.test/history.jpg", pageCount: 301, format: EditionFormat.Audiobook, isbn: Isbn,
+            rating: 4m, reviewComment: "Saved review", startDate: new(2026, 1, 2), finishDate: new(2026, 1, 10));
+        var historyOnlyRaw = Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
+        Assert.True(historyOnlyRaw.TryGetProperty("addedToLibraryAt", out var missingLibraryAt));
+        Assert.Equal(JsonValueKind.Null, missingLibraryAt.ValueKind);
+        Assert.True(historyOnlyRaw.TryGetProperty("readingState", out var savedState));
+        Assert.Equal("Read", savedState.GetString());
+        using var addLibrary = await SaveResponseAsync(api.Client, inLibrary: true, state: null,
+            coverUrl: "https://example.test/replacement.jpg", pageCount: 999, format: EditionFormat.Ebook, isbn: "9780553386790");
+        Assert.Equal(HttpStatusCode.OK, addLibrary.StatusCode);
+
+        var entry = Assert.Single(await GetEntriesAsync(api.Client));
+        Assert.NotNull(entry.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
+        Assert.Equal(((string?)"https://example.test/history.jpg", (int?)301, (EditionFormat?)EditionFormat.Audiobook, (string?)Isbn),
+            (entry.CoverUrl, entry.PageCount, entry.Format, entry.Isbn));
+        Assert.Equal(((decimal?)4m, (string?)"Saved review", (DateOnly?)new DateOnly(2026, 1, 2), (DateOnly?)new DateOnly(2026, 1, 10)),
+            (entry.Rating, entry.ReviewComment, entry.StartDate, entry.FinishDate));
+        Assert.Single(await HistoryDocumentsAsync(api));
+    }
+
+    [Fact]
+    public async Task WarmWorkCreatesAreOwnerScopedAndDoNotUseTheCatalog()
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api);
         api.Catalog.FailSearches = true;
 
-        using var aliceResponse = await api.Client.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            coverUrl = "https://example.test/alice.jpg",
-            pageCount = 336,
-            format = EditionFormat.Print,
-            isbn = Isbn
-        }, Ct);
+        using var aliceResponse = await SaveResponseAsync(api.Client, true, null,
+            coverUrl: "https://example.test/alice.jpg", pageCount: 336, format: EditionFormat.Print, isbn: Isbn);
         Assert.Equal(HttpStatusCode.Created, aliceResponse.StatusCode);
 
         using var bob = api.CreateClient("Bob");
-        using var bobResponse = await bob.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            coverUrl = "https://example.test/bob.jpg",
-            pageCount = 310,
-            format = EditionFormat.Ebook,
-            isbn = (string?)null
-        }, Ct);
+        using var bobResponse = await SaveResponseAsync(bob, true, null,
+            coverUrl: "https://example.test/bob.jpg", pageCount: 310, format: EditionFormat.Ebook);
         Assert.Equal(HttpStatusCode.Created, bobResponse.StatusCode);
         Assert.Empty(api.Catalog.Requests);
 
-        var alice = Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        var bobs = Assert.Single((await GetJsonAsync(bob, BooksPath)).EnumerateArray());
-        Assert.Equal(336, alice.GetProperty("pageCount").GetInt32());
-        Assert.Equal("https://example.test/alice.jpg", alice.GetProperty("coverUrl").GetString());
-        Assert.Equal(310, bobs.GetProperty("pageCount").GetInt32());
-        Assert.Equal("https://example.test/bob.jpg", bobs.GetProperty("coverUrl").GetString());
-        Assert.Equal("Ebook", bobs.GetProperty("format").GetString());
+        var alice = Assert.Single(await GetEntriesAsync(api.Client));
+        var bobs = Assert.Single(await GetEntriesAsync(bob));
+        Assert.NotNull(alice.AddedToLibraryAt);
+        Assert.NotNull(bobs.AddedToLibraryAt);
+        Assert.Equal((336, "https://example.test/alice.jpg", EditionFormat.Print), (alice.PageCount, alice.CoverUrl, alice.Format));
+        Assert.Equal((310, "https://example.test/bob.jpg", EditionFormat.Ebook), (bobs.PageCount, bobs.CoverUrl, bobs.Format));
+        Assert.Null(bobs.ReadingState);
+        Assert.Equal(2, (await HistoryDocumentsAsync(api)).Length);
     }
 
     [Fact]
-    public async Task OwnerSnapshotsSurviveCatalogLookupAndExplicitClears()
+    public async Task CopyIsSharedPerOwnerAndCatalogDocumentsRemainUntouched()
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api);
-
-        using var alice = await api.Client.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            editionId = EditionId,
-            coverUrl = "https://example.test/alice.jpg",
-            pageCount = 336,
-            format = EditionFormat.Print,
-            isbn = (string?)null
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, alice.StatusCode);
-        using var searchResponse = await api.Client.GetAsync($"/api/catalog/search?q={Uri.EscapeDataString(Isbn)}", Ct);
-        var search = Assert.Single((await ReadJsonAsync(searchResponse, HttpStatusCode.OK)).EnumerateArray());
-        Assert.Equal(Isbn, search.GetProperty("editions")[0].GetProperty("isbn13")[0].GetString());
-        Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
-        using var read = await api.Client.PostAsJsonAsync(ReadingPath, new
-        {
-            workId = WorkId,
-            state = ReadingState.Read,
-            coverUrl = "https://example.test/history.jpg",
-            pageCount = 336,
-            format = EditionFormat.Print,
-            isbn = Isbn,
-            rating = 4m,
-            reviewComment = "Saved review"
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, read.StatusCode);
-
+        await SaveAsync(api.Client, true, null, "https://example.test/alice.jpg", 336, EditionFormat.Print, Isbn);
+        await SaveAsync(api.Client, false, ReadingState.Read, rating: 4m, reviewComment: "Saved review", expected: HttpStatusCode.OK);
         using var bob = api.CreateClient("Bob");
-        using var bobResponse = await bob.PostAsJsonAsync(BooksPath, new
-        {
-            workId = WorkId,
-            coverUrl = "https://example.test/bob.jpg",
-            pageCount = 310,
-            format = EditionFormat.Ebook,
-            isbn = "9780553386790"
-        }, Ct);
-        Assert.Equal(HttpStatusCode.Created, bobResponse.StatusCode);
+        await SaveAsync(bob, true, null, "https://example.test/bob.jpg", 310, EditionFormat.Ebook, "9780553386790");
 
-        using var clear = await api.Client.PutAsJsonAsync($"{BooksPath}/{WorkId}/copy", new
+        using var clear = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}/copy", new
         {
             coverUrl = (string?)null,
             pageCount = (int?)null,
             format = (EditionFormat?)null,
             isbn = (string?)null
         }, Ct);
-        Assert.True(clear.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        var cleared = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal(((string?)null, (int?)null, (EditionFormat?)null, (string?)null),
+            (cleared.CoverUrl, cleared.PageCount, cleared.Format, cleared.Isbn));
+        Assert.Equal((true, (ReadingState?)ReadingState.Read, (decimal?)4m, (string?)"Saved review"),
+            (cleared.InLibrary, cleared.ReadingState, cleared.Rating, cleared.ReviewComment));
 
-        var shelf = Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, shelf.GetProperty("coverUrl").ValueKind);
-        Assert.Equal(JsonValueKind.Null, shelf.GetProperty("pageCount").ValueKind);
-        Assert.Equal(JsonValueKind.Null, shelf.GetProperty("format").ValueKind);
-        Assert.Equal(JsonValueKind.Null, shelf.GetProperty("isbn").ValueKind);
-
-        var history = Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        Assert.Equal("https://example.test/history.jpg", history.GetProperty("coverUrl").GetString());
-        Assert.Equal(336, history.GetProperty("pageCount").GetInt32());
-        Assert.Equal(Isbn, history.GetProperty("isbn").GetString());
-        Assert.Equal("Saved review", history.GetProperty("reviewComment").GetString());
-
-        var bobShelf = Assert.Single((await GetJsonAsync(bob, BooksPath)).EnumerateArray());
-        Assert.Equal(310, bobShelf.GetProperty("pageCount").GetInt32());
-        Assert.Equal("https://example.test/bob.jpg", bobShelf.GetProperty("coverUrl").GetString());
-        Assert.Equal("9780553386790", bobShelf.GetProperty("isbn").GetString());
-
+        var bobs = Assert.Single(await GetEntriesAsync(bob));
+        Assert.NotNull(bobs.AddedToLibraryAt);
+        Assert.Equal(((int?)310, (string?)"https://example.test/bob.jpg", (EditionFormat?)EditionFormat.Ebook, (string?)"9780553386790"),
+            (bobs.PageCount, bobs.CoverUrl, bobs.Format, bobs.Isbn));
         var catalog = await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions");
         Assert.Equal(300, catalog.GetProperty("editions")[0].GetProperty("pageCount").GetInt32());
+        Assert.Equal(2, (await HistoryDocumentsAsync(api)).Length);
     }
 
     [Fact]
-    public async Task CopyEditsStateEditsAndReviewsPreserveTheOtherFields()
+    public async Task CopyAndStateEditsPreserveMembershipAndClearStaleReview()
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api);
-        await CreateShelfAsync(api.Client, "https://example.test/shelf.jpg", 340, EditionFormat.Print, null);
-        await CreateHistoryAsync(api.Client, ReadingState.Read, "https://example.test/history.jpg", 336, EditionFormat.Print,
+        await SaveAsync(api.Client, true, ReadingState.Read, "https://example.test/history.jpg", 336, EditionFormat.Print,
             Isbn, 4.5m, "Keep this review");
 
-        using var shelfCopy = await api.Client.PutAsJsonAsync($"{BooksPath}/{WorkId}/copy", new
-        {
-            coverUrl = "https://example.test/shelf-new.jpg",
-            pageCount = 340,
-            format = EditionFormat.Ebook,
-            isbn = Isbn
-        }, Ct);
-        Assert.True(shelfCopy.IsSuccessStatusCode);
-        var shelfDetails = await GetJsonAsync(api.Client, $"{BooksPath}/{WorkId}");
-        Assert.Equal(340, shelfDetails.GetProperty("pageCount").GetInt32());
-        Assert.Equal("Ebook", shelfDetails.GetProperty("format").GetString());
-        Assert.Equal("Read", shelfDetails.GetProperty("readingState").GetString());
-
-        using var historyCopy = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}/copy", new
+        using var copy = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}/copy", new
         {
             coverUrl = "https://example.test/history-new.jpg",
             pageCount = 336,
-            format = EditionFormat.Print,
+            format = EditionFormat.Ebook,
             isbn = Isbn
         }, Ct);
-        Assert.True(historyCopy.IsSuccessStatusCode);
-        var historyDetails = await GetJsonAsync(api.Client, $"{ReadingPath}/{WorkId}");
-        Assert.Equal("Read", historyDetails.GetProperty("readingState").GetString());
-        Assert.Equal(4.5m, historyDetails.GetProperty("rating").GetDecimal());
-        Assert.Equal("Keep this review", historyDetails.GetProperty("reviewComment").GetString());
-        Assert.Equal(336, historyDetails.GetProperty("pageCount").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, copy.StatusCode);
+        var copyResult = Assert.IsType<BookGalleryEntry>(await copy.Content.ReadFromJsonAsync<BookGalleryEntry>(Ct));
+        Assert.Equal(((string?)"https://example.test/history-new.jpg", (int?)336, (EditionFormat?)EditionFormat.Ebook, (string?)Isbn),
+            (copyResult.CoverUrl, copyResult.PageCount, copyResult.Format, copyResult.Isbn));
+        var copied = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal(((string?)"https://example.test/history-new.jpg", (int?)336, (EditionFormat?)EditionFormat.Ebook),
+            (copied.CoverUrl, copied.PageCount, copied.Format));
+        Assert.True(copied.InLibrary);
+        Assert.Equal((ReadingState?)ReadingState.Read, copied.ReadingState);
 
         using var state = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}", new
         {
@@ -308,11 +228,13 @@ public sealed class LibraryFlowTests
             startDate = new DateOnly(2026, 1, 10)
         }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, state.StatusCode);
-        var changed = await GetJsonAsync(api.Client, $"{ReadingPath}/{WorkId}");
-        Assert.Equal("DidNotFinish", changed.GetProperty("readingState").GetString());
-        Assert.Equal(336, changed.GetProperty("pageCount").GetInt32());
-        Assert.Equal(JsonValueKind.Null, changed.GetProperty("rating").ValueKind);
-        Assert.Equal(JsonValueKind.Null, changed.GetProperty("reviewComment").ValueKind);
+        var changed = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal((true, (ReadingState?)ReadingState.DidNotFinish, (decimal?)null, (string?)null),
+            (changed.InLibrary, changed.ReadingState, changed.Rating, changed.ReviewComment));
+        Assert.Equal(new DateOnly(2026, 1, 10), changed.StartDate);
+        Assert.Null(changed.FinishDate);
+        Assert.Equal(((string?)"https://example.test/history-new.jpg", (int?)336, (EditionFormat?)EditionFormat.Ebook, (string?)Isbn),
+            (changed.CoverUrl, changed.PageCount, changed.Format, changed.Isbn));
 
         using var review = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}/review", new
         {
@@ -320,33 +242,33 @@ public sealed class LibraryFlowTests
             reviewComment = "Changed after state"
         }, Ct);
         Assert.Equal(HttpStatusCode.NoContent, review.StatusCode);
-        var reviewed = await GetJsonAsync(api.Client, $"{ReadingPath}/{WorkId}");
-        Assert.Equal("DidNotFinish", reviewed.GetProperty("readingState").GetString());
-        Assert.Equal(3.5m, reviewed.GetProperty("rating").GetDecimal());
-        Assert.Equal("Changed after state", reviewed.GetProperty("reviewComment").GetString());
-        Assert.Equal(336, reviewed.GetProperty("pageCount").GetInt32());
+        var reviewed = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal(((ReadingState?)ReadingState.DidNotFinish, (decimal?)3.5m, (string?)"Changed after state"),
+            (reviewed.ReadingState, reviewed.Rating, reviewed.ReviewComment));
+        Assert.True(reviewed.InLibrary);
+        Assert.Equal(336, reviewed.PageCount);
     }
 
     [Fact]
-    public async Task MembershipsAreOwnerScopedAndCanBeDeletedIndependently()
+    public async Task MembershipsAreOwnerScopedAndCanBeRemovedIndependently()
     {
         await using var api = new ApiScenario(Title, Title);
         await SeedWorkAsync(api);
         using var bob = api.CreateClient("Bob");
-        await CreateShelfAsync(api.Client, "https://example.test/alice.jpg", 336, EditionFormat.Print, null);
-        await CreateHistoryAsync(api.Client, ReadingState.Read, "https://example.test/history.jpg", 336, EditionFormat.Print, Isbn, 5m, "Alice");
-        await CreateShelfAsync(bob, "https://example.test/bob.jpg", 310, EditionFormat.Ebook, null);
+        await SaveAsync(api.Client, true, ReadingState.Read, "https://example.test/alice.jpg", 336, EditionFormat.Print, Isbn,
+            5m, "Alice");
+        await SaveAsync(bob, true, null, "https://example.test/bob.jpg", 310, EditionFormat.Ebook);
 
-        Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        Assert.Single((await GetJsonAsync(bob, BooksPath)).EnumerateArray());
-        Assert.Empty((await GetJsonAsync(bob, ReadingPath)).EnumerateArray());
+        var aliceEntry = Assert.Single(await GetEntriesAsync(api.Client));
+        Assert.NotNull(aliceEntry.AddedToLibraryAt);
+        Assert.Equal(ReadingState.Read, aliceEntry.ReadingState);
+        var bobEntry = Assert.Single(await GetEntriesAsync(bob));
+        Assert.NotNull(bobEntry.AddedToLibraryAt);
+        Assert.Null(bobEntry.ReadingState);
+        Assert.Equal(2, (await HistoryDocumentsAsync(api)).Length);
 
-        var aliceWorks = await GetJsonAsync(api.Client, "/api/catalog/search?q=The%20Hobbit");
-        var aliceCatalog = Assert.Single(aliceWorks.EnumerateArray(), work => work.GetProperty("workId").GetString() == WorkId);
-        var noEditions = Assert.Single(aliceWorks.EnumerateArray(), work => work.GetProperty("workId").GetString() == "OL10001W");
-        Assert.Empty(noEditions.GetProperty("editions").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, noEditions.GetProperty("readingState").ValueKind);
+        var aliceCatalog = Assert.Single((await GetJsonAsync(api.Client, "/api/catalog/search?q=The%20Hobbit")).EnumerateArray(),
+            work => work.GetProperty("workId").GetString() == WorkId);
         Assert.True(aliceCatalog.GetProperty("inLibrary").GetBoolean());
         Assert.Equal("Read", aliceCatalog.GetProperty("readingState").GetString());
         var bobCatalog = Assert.Single((await GetJsonAsync(bob, "/api/catalog/search?q=The%20Hobbit")).EnumerateArray(),
@@ -355,49 +277,100 @@ public sealed class LibraryFlowTests
         Assert.Equal(JsonValueKind.Null, bobCatalog.GetProperty("readingState").ValueKind);
 
         using var noMembership = api.CreateClient("Charlie");
-        using var hidden = await noMembership.GetAsync($"{BooksPath}/{WorkId}", Ct);
+        using var hidden = await noMembership.GetAsync($"{ReadingPath}/{WorkId}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
 
-        using var removeShelf = await api.Client.DeleteAsync($"{BooksPath}/{WorkId}", Ct);
-        Assert.Equal(HttpStatusCode.NoContent, removeShelf.StatusCode);
-        Assert.Empty((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        Assert.Equal("Read", (await GetJsonAsync(api.Client, $"{ReadingPath}/{WorkId}")).GetProperty("readingState").GetString());
-        Assert.Single((await GetJsonAsync(bob, BooksPath)).EnumerateArray());
+        using var removeLibrary = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/library", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, removeLibrary.StatusCode);
+        var remaining = Assert.Single(await GetEntriesAsync(api.Client));
+        Assert.Null(remaining.AddedToLibraryAt);
+        Assert.Equal(ReadingState.Read, remaining.ReadingState);
+        var historyOnly = await GetDetailsAsync(api.Client, WorkId);
+        Assert.False(historyOnly.InLibrary);
+        Assert.Equal((ReadingState?)ReadingState.Read, historyOnly.ReadingState);
+        Assert.Equal("Alice", historyOnly.ReviewComment);
+        Assert.Equal("https://example.test/alice.jpg", historyOnly.CoverUrl);
+        Assert.Equal(2, (await HistoryDocumentsAsync(api)).Length);
 
-        using var removeHistory = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}", Ct);
+        using var removeHistory = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/state", Ct);
         Assert.Equal(HttpStatusCode.NoContent, removeHistory.StatusCode);
-        Assert.Empty((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        using var repeat = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}", Ct);
+        Assert.Empty(await GetEntriesAsync(api.Client));
+        Assert.Equal(bobEntry.CoverUrl, Assert.Single(await HistoryDocumentsAsync(api)).CoverUrl);
+        using var repeat = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/state", Ct);
         Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
+        var bobReadback = Assert.Single(await GetEntriesAsync(bob));
+        Assert.Equal((bobEntry.AddedToLibraryAt, bobEntry.ReadingState, bobEntry.CoverUrl),
+            (bobReadback.AddedToLibraryAt, bobReadback.ReadingState, bobReadback.CoverUrl));
+
+        using var validMissing = await api.Client.DeleteAsync($"{ReadingPath}/OL404W/library", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, validMissing.StatusCode);
+        using var invalid = await api.Client.DeleteAsync($"{ReadingPath}/not-a-work/library", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
     }
 
     [Fact]
-    public async Task RepeatedConcurrentCreatesReturnOneOwnerWorkEntryPerCollection()
+    public async Task RemovingReadingStateClearsReadingMetadataButRetainsLibraryCopy()
+    {
+        await using var api = new ApiScenario();
+        await SeedWorkAsync(api);
+        await SaveAsync(api.Client, true, ReadingState.Read, "https://example.test/cover.jpg", 336, EditionFormat.Print, Isbn,
+            4.5m, "Keep only the copy", new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 10));
+
+        using var removeState = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/state", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, removeState.StatusCode);
+        var shelfOnly = await GetDetailsAsync(api.Client, WorkId);
+        Assert.True(shelfOnly.InLibrary);
+        Assert.Null(shelfOnly.ReadingState);
+        Assert.Null(shelfOnly.Rating);
+        Assert.Null(shelfOnly.ReviewComment);
+        Assert.Null(shelfOnly.StartDate);
+        Assert.Null(shelfOnly.FinishDate);
+        Assert.Equal(((string?)"https://example.test/cover.jpg", (int?)336, (EditionFormat?)EditionFormat.Print, (string?)Isbn),
+            (shelfOnly.CoverUrl, shelfOnly.PageCount, shelfOnly.Format, shelfOnly.Isbn));
+        var remaining = Assert.Single(await GetEntriesAsync(api.Client));
+        Assert.NotNull(remaining.AddedToLibraryAt);
+        Assert.Null(remaining.ReadingState);
+        Assert.Single(await HistoryDocumentsAsync(api));
+
+        using var removeLibrary = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/library", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, removeLibrary.StatusCode);
+        Assert.Empty(await HistoryDocumentsAsync(api));
+    }
+
+    [Fact]
+    public async Task StateAndReviewUpdatesReturnNotFoundWithoutReadingMembership()
+    {
+        await using var api = new ApiScenario();
+        await SeedWorkAsync(api);
+        await SaveAsync(api.Client, true, null, "https://example.test/shelf.jpg", 336, EditionFormat.Print, Isbn);
+
+        using var state = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}", new { state = ReadingState.Read }, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, state.StatusCode);
+        using var review = await api.Client.PutAsJsonAsync($"{ReadingPath}/{WorkId}/review", new { rating = 4m }, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, review.StatusCode);
+        var details = await GetDetailsAsync(api.Client, WorkId);
+        Assert.True(details.InLibrary);
+        Assert.Null(details.ReadingState);
+        Assert.Null(details.Rating);
+    }
+
+    [Fact]
+    public async Task ConcurrentMembershipCreatesLeaveOneOwnerDocument()
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api);
 
-        var shelfWrites = await Task.WhenAll(
-            CreateShelfResponseAsync(api.Client, "https://example.test/one.jpg", 336),
-            CreateShelfResponseAsync(api.Client, "https://example.test/two.jpg", 337));
-        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Created }, shelfWrites.Select(r => r.StatusCode).Order());
-        foreach (var response in shelfWrites) response.Dispose();
+        var writes = await Task.WhenAll(
+            SaveResponseAsync(api.Client, true, null, "https://example.test/one.jpg", 336),
+            SaveResponseAsync(api.Client, false, ReadingState.Read, "https://example.test/two.jpg", 337));
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Created }, writes.Select(response => response.StatusCode).Order());
+        foreach (var response in writes) response.Dispose();
 
-        var historyWrites = await Task.WhenAll(
-            CreateHistoryResponseAsync(api.Client, "https://example.test/read-one.jpg", 336),
-            CreateHistoryResponseAsync(api.Client, "https://example.test/read-two.jpg", 337));
-        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Created }, historyWrites.Select(r => r.StatusCode).Order());
-        foreach (var response in historyWrites) response.Dispose();
-
-        Assert.Single((await GetJsonAsync(api.Client, BooksPath)).EnumerateArray());
-        Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
-        var rawShelf = await RawDocumentsAsync(api, "LibraryEntries/");
-        var rawHistory = await RawDocumentsAsync(api, "ReadingHistoryEntries/");
-        Assert.Single(rawShelf);
-        Assert.Single(rawHistory);
-        AssertRawWorkDocument(rawShelf[0]);
-        AssertRawWorkDocument(rawHistory[0]);
+        var entries = await GetEntriesAsync(api.Client);
+        var entry = Assert.Single(entries);
+        Assert.NotNull(entry.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
+        Assert.Single(await HistoryDocumentsAsync(api));
     }
 
     [Fact]
@@ -406,8 +379,8 @@ public sealed class LibraryFlowTests
         await using var api = new ApiScenario();
         api.Catalog.EditionPages = [[EditionId, "OL100004M"], ["OL100005M"], ["OL100002M"]];
         await SeedWorkAsync(api);
-        await CreateShelfAsync(api.Client, null, null, null, null);
-        await CreateHistoryAsync(api.Client, ReadingState.Read, null, null, null, null, null, null);
+        await SaveAsync(api.Client, true, null);
+        await SaveAsync(api.Client, false, ReadingState.Read, expected: HttpStatusCode.OK);
 
         var first = await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions");
         Assert.True(first.GetProperty("inLibrary").GetBoolean());
@@ -428,24 +401,19 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
-    public async Task WorkDetailsUseWorkRoutesAndLegacyEditionDetailsAreGone()
+    public async Task UnifiedWorkDetailsReturnTheSavedCopyAndAllStoredEditions()
     {
-        await using var api = new ApiScenario();
-        await SeedWorkAsync(api);
-        await CreateShelfAsync(api.Client, null, 336, EditionFormat.Print, null);
+        await using var api = new ApiScenario(Title);
+        api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
+        await SaveAsync(api.Client, true, null, "https://example.test/cover.jpg", 336, EditionFormat.Print, Isbn);
 
-        var details = await GetJsonAsync(api.Client, $"{BooksPath}/{WorkId}");
-        Assert.Equal(WorkId, details.GetProperty("work").GetProperty("workId").GetString());
-        Assert.Equal(336, details.GetProperty("pageCount").GetInt32());
-        Assert.False(details.TryGetProperty("edition", out _));
-
-        using var oldDetails = await api.Client.GetAsync($"/api/books/{EditionId}", Ct);
-        Assert.Equal(HttpStatusCode.NotFound, oldDetails.StatusCode);
-        using var oldShelfDelete = await api.Client.DeleteAsync($"{BooksPath}/{EditionId}", Ct);
-        Assert.Equal(HttpStatusCode.NotFound, oldShelfDelete.StatusCode);
-        using var invalidCreate = await api.Client.PostAsJsonAsync(BooksPath, new { pageCount = 1 }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, invalidCreate.StatusCode);
-        Assert.Empty(api.Catalog.Requests);
+        var details = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal(WorkId, details.Work.WorkId);
+        Assert.Equal(Title, details.Work.Title);
+        Assert.Equal(Author, Assert.Single(details.Work.Authors));
+        Assert.Equal((true, (ReadingState?)null, (string?)"https://example.test/cover.jpg", (int?)336, (EditionFormat?)EditionFormat.Print, (string?)Isbn),
+            (details.InLibrary, details.ReadingState, details.CoverUrl, details.PageCount, details.Format, details.Isbn));
+        Assert.Equal([EditionId, "OL100004M"], details.Editions.Select(edition => edition.EditionId));
     }
 
     [Theory]
@@ -467,14 +435,11 @@ public sealed class LibraryFlowTests
         Assert.Equal(0, after.CountOfDocuments);
         Assert.Equal(before.Indexes.Select(index => index.Name).Order(), after.Indexes.Select(index => index.Name).Order());
 
-        var path = markRead ? ReadingPath : BooksPath;
-        var body = new Dictionary<string, object> { ["workId"] = WorkId, ["editionId"] = EditionId, ["pageCount"] = 336 };
-        if (markRead) body["state"] = ReadingState.Read;
-        using var save = await client.PostAsJsonAsync(path, body, Ct);
+        using var save = await SaveResponseAsync(client, true, markRead ? ReadingState.Read : null, editionId: EditionId, pageCount: 336);
         Assert.Equal(HttpStatusCode.Created, save.StatusCode);
-        var detail = await GetJsonAsync(client, $"{path}/{WorkId}");
-        Assert.Equal(336, detail.GetProperty("pageCount").GetInt32());
-        Assert.Equal(JsonValueKind.Null, detail.GetProperty("isbn").ValueKind);
+        var detail = await GetDetailsAsync(client, WorkId);
+        Assert.Equal(336, detail.PageCount);
+        Assert.Null(detail.Isbn);
         using var verify = api.Store.OpenAsyncSession();
         var editions = await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct);
         Assert.Equal([EditionId, "OL100002M", "OL100004M", "OL100008M"], editions.Select(e => e.EditionId).Order(StringComparer.Ordinal));
@@ -483,9 +448,9 @@ public sealed class LibraryFlowTests
         Assert.Equal((WorkId, EditionId, (int?)300), (edition.WorkId, edition.EditionId, edition.PageCount));
         var work = await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct);
         Assert.True(work.EditionsImported);
-        Assert.False(detail.GetProperty("work").TryGetProperty("editionsImported", out _));
+        Assert.False(detail.Work.EditionsImported);
 
-        using var repeat = await client.PostAsJsonAsync(path, body, Ct);
+        using var repeat = await SaveResponseAsync(client, true, markRead ? ReadingState.Read : null, editionId: EditionId, pageCount: 336);
         Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
         Assert.Equal(6, await DocumentCountAsync(api));
         Assert.Equal(["?limit=100&offset=0", "?limit=100&offset=1"], api.Catalog.Requests
@@ -501,7 +466,7 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario();
         api.Catalog.EditionPages = [[EditionId]];
-        using var response = await api.Client.PostAsJsonAsync(BooksPath, new { workId = WorkId, editionId, pageCount = 336 }, Ct);
+        using var response = await SaveResponseAsync(api.Client, true, null, editionId: editionId, pageCount: 336);
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(0, await DocumentCountAsync(api));
         Assert.DoesNotContain(api.Catalog.Requests, uri => uri.AbsolutePath == $"/works/{WorkId}.json");
@@ -514,14 +479,14 @@ public sealed class LibraryFlowTests
         api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
         api.Catalog.FailEditionOffset = 1;
 
-        using var response = await CreateShelfResponseAsync(api.Client, null, null);
+        using var response = await SaveResponseAsync(api.Client, true, null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Contains(api.Catalog.Requests, uri => uri.Query == "?limit=100&offset=1");
         Assert.Equal(0, await DocumentCountAsync(api));
     }
 
     [Fact]
-    public async Task LegacyPartialWorkIsCompletedOnSaveWithoutReplacingCatalogRecords()
+    public async Task PartialWorkIsCompletedOnSaveWithoutReplacingCatalogRecords()
     {
         await using var api = new ApiScenario();
         await SeedWorkAsync(api, editionsImported: false);
@@ -535,7 +500,7 @@ public sealed class LibraryFlowTests
         }
         api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
         api.Catalog.FailEditionOffset = 1;
-        using var failed = await CreateShelfResponseAsync(api.Client, null, null);
+        using var failed = await SaveResponseAsync(api.Client, true, null);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         using (var verify = api.Store.OpenAsyncSession())
         {
@@ -544,7 +509,7 @@ public sealed class LibraryFlowTests
         }
 
         api.Catalog.FailEditionOffset = null;
-        await CreateShelfAsync(api.Client, null, null, null, null);
+        await SaveAsync(api.Client, true, null);
         using var completed = api.Store.OpenAsyncSession();
         Assert.True((await completed.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct)).EditionsImported);
         Assert.Equal("Stored title", (await completed.LoadAsync<LibraryEdition>(LibraryEdition.DocumentId(EditionId), Ct)).Title);
@@ -588,17 +553,25 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
-    public async Task InvalidReadingCreateDoesNotCreateAnEntryOrCallTheProvider()
+    public async Task UnifiedCreateRequiresMembershipAndRejectsReadingMetadataWithoutState()
     {
         await using var api = new ApiScenario();
-        using var missingState = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, missingState.StatusCode);
-        using var invalidState = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId, state = "Finished" }, Ct);
+        using var missingMembership = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId, state = (ReadingState?)null }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, missingMembership.StatusCode);
+        using var metadataWithoutState = await api.Client.PostAsJsonAsync(ReadingPath, new
+        {
+            workId = WorkId,
+            inLibrary = false,
+            state = (ReadingState?)null,
+            rating = 4m
+        }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, metadataWithoutState.StatusCode);
+        using var invalidState = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId, inLibrary = false, state = "Finished" }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, invalidState.StatusCode);
-        using var integerState = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId, state = 1 }, Ct);
+        using var integerState = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = WorkId, inLibrary = false, state = 1 }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, integerState.StatusCode);
         Assert.Empty(api.Catalog.Requests);
-        Assert.Empty(await RawDocumentsAsync(api, "ReadingHistoryEntries/"));
+        Assert.Empty(await HistoryDocumentsAsync(api));
         Assert.Equal(0, await DocumentCountAsync(api));
     }
 
@@ -619,42 +592,51 @@ public sealed class LibraryFlowTests
         await session.SaveChangesAsync(Ct);
     }
 
-    private static async Task CreateShelfAsync(HttpClient client, string? coverUrl, int? pageCount, EditionFormat? format, string? isbn)
+    private static async Task SaveAsync(HttpClient client, bool inLibrary, ReadingState? state,
+        string? coverUrl = null, int? pageCount = null, EditionFormat? format = null, string? isbn = null,
+        decimal? rating = null, string? reviewComment = null, DateOnly? startDate = null, DateOnly? finishDate = null,
+        string? editionId = null, HttpStatusCode expected = HttpStatusCode.Created)
     {
-        using var response = await CreateShelfResponseAsync(client, coverUrl, pageCount, format, isbn);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var response = await SaveResponseAsync(client, inLibrary, state, coverUrl, pageCount, format, isbn,
+            rating, reviewComment, startDate, finishDate, editionId);
+        Assert.Equal(expected, response.StatusCode);
     }
 
-    private static Task<HttpResponseMessage> CreateShelfResponseAsync(HttpClient client, string? coverUrl, int? pageCount,
-        EditionFormat? format = EditionFormat.Print, string? isbn = null)
+    private static Task<HttpResponseMessage> SaveResponseAsync(HttpClient client, bool inLibrary, ReadingState? state,
+        string? coverUrl = null, int? pageCount = null, EditionFormat? format = null, string? isbn = null,
+        decimal? rating = null, string? reviewComment = null, DateOnly? startDate = null, DateOnly? finishDate = null,
+        string? editionId = null)
     {
-        var body = new Dictionary<string, object?> { ["workId"] = WorkId };
-        if (coverUrl is not null) body["coverUrl"] = coverUrl;
-        if (pageCount is not null) body["pageCount"] = pageCount;
-        if (format is not null) body["format"] = format;
-        if (isbn is not null) body["isbn"] = isbn;
-        return client.PostAsJsonAsync(BooksPath, body, Ct);
-    }
-
-    private static async Task CreateHistoryAsync(HttpClient client, ReadingState state, string? coverUrl, int? pageCount,
-        EditionFormat? format, string? isbn, decimal? rating, string? review)
-    {
-        using var response = await CreateHistoryResponseAsync(client, coverUrl, pageCount, format, isbn, state, rating, review);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-    }
-
-    private static Task<HttpResponseMessage> CreateHistoryResponseAsync(HttpClient client, string? coverUrl, int? pageCount,
-        EditionFormat? format = EditionFormat.Print, string? isbn = null, ReadingState state = ReadingState.Read,
-        decimal? rating = null, string? review = null)
-    {
-        var body = new Dictionary<string, object?> { ["workId"] = WorkId, ["state"] = state };
+        var body = new Dictionary<string, object?>
+        {
+            ["workId"] = WorkId,
+            ["inLibrary"] = inLibrary,
+            ["state"] = state
+        };
         if (coverUrl is not null) body["coverUrl"] = coverUrl;
         if (pageCount is not null) body["pageCount"] = pageCount;
         if (format is not null) body["format"] = format;
         if (isbn is not null) body["isbn"] = isbn;
         if (rating is not null) body["rating"] = rating;
-        if (review is not null) body["reviewComment"] = review;
+        if (reviewComment is not null) body["reviewComment"] = reviewComment;
+        if (startDate is not null) body["startDate"] = startDate;
+        if (finishDate is not null) body["finishDate"] = finishDate;
+        if (editionId is not null) body["editionId"] = editionId;
         return client.PostAsJsonAsync(ReadingPath, body, Ct);
+    }
+
+    private static async Task<BookGalleryEntry[]> GetEntriesAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync(ReadingPath, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<BookGalleryEntry[]>(await response.Content.ReadFromJsonAsync<BookGalleryEntry[]>(Ct));
+    }
+
+    private static async Task<BookDetails> GetDetailsAsync(HttpClient client, string workId)
+    {
+        using var response = await client.GetAsync($"{ReadingPath}/{workId}", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<BookDetails>(await response.Content.ReadFromJsonAsync<BookDetails>(Ct));
     }
 
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string path)
@@ -669,16 +651,10 @@ public sealed class LibraryFlowTests
         return Assert.IsType<JsonElement>(await response.Content.ReadFromJsonAsync<JsonElement>(Ct));
     }
 
-    private static async Task<Dictionary<string, object?>[]> RawDocumentsAsync(ApiScenario api, string prefix)
+    private static async Task<ReadingHistoryEntry[]> HistoryDocumentsAsync(ApiScenario api)
     {
         using var session = api.Store.OpenAsyncSession();
-        return (await session.Advanced.LoadStartingWithAsync<Dictionary<string, object?>>(prefix, token: Ct)).ToArray();
-    }
-
-    private static void AssertRawWorkDocument(Dictionary<string, object?> document)
-    {
-        Assert.Contains(document.Keys, key => key.Equals("WorkId", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(document.Keys, key => key.Equals("EditionId", StringComparison.OrdinalIgnoreCase));
+        return (await session.Advanced.LoadStartingWithAsync<ReadingHistoryEntry>("ReadingHistoryEntries/", token: Ct)).ToArray();
     }
 
     private static async Task<long> DocumentCountAsync(ApiScenario api) =>

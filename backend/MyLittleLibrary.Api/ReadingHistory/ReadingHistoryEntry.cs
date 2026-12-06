@@ -9,7 +9,8 @@ public sealed class ReadingHistoryEntry
 {
     public required string OwnerKey { get; init; }
     public required string WorkId { get; init; }
-    public ReadingState State { get; set; } = ReadingState.Read;
+    public DateTimeOffset? AddedToLibraryAt { get; set; }
+    public ReadingState? State { get; set; }
     public decimal? Rating { get; set; }
     public string? ReviewComment { get; set; }
     public DateOnly? StartDate { get; set; }
@@ -29,16 +30,27 @@ public sealed class ReadingHistoryEntry
         Isbn = copy.Isbn;
     }
 
-    public ReadGalleryBook ToGallery(LibraryBook work) =>
-        new(WorkId, work.Title, work.Authors, CoverUrl, PageCount, Format, Isbn, State, Rating,
+    public void SetReading(ReadingState? state, decimal? rating = null, string? reviewComment = null,
+        DateOnly? startDate = null, DateOnly? finishDate = null)
+    {
+        State = state;
+        Rating = rating;
+        ReviewComment = reviewComment;
+        StartDate = startDate;
+        FinishDate = finishDate;
+    }
+
+    public BookGalleryEntry ToGallery(LibraryBook work) =>
+        new(WorkId, work.Title, work.Authors, CoverUrl, PageCount, Format, Isbn, AddedToLibraryAt, State, Rating,
             ReviewComment, StartDate, FinishDate);
 }
 
-public sealed class MarkBookAsReadRequest : CopyDetails
+public sealed class SaveBookRequest : CopyDetails
 {
     public required string WorkId { get; init; }
     public string? EditionId { get; init; }
-    public required ReadingState State { get; init; }
+    public required bool InLibrary { get; init; }
+    public required ReadingState? State { get; init; }
     public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
     public DateOnly? StartDate { get; init; }
@@ -58,7 +70,7 @@ public sealed class UpdateBookReadingStateRequest : UpdateBookReviewRequest
     public required ReadingState State { get; init; }
 }
 
-public sealed record ReadGalleryBook(
+public sealed record BookGalleryEntry(
     string WorkId,
     string Title,
     string[] Authors,
@@ -66,7 +78,8 @@ public sealed record ReadGalleryBook(
     int? PageCount,
     EditionFormat? Format,
     string? Isbn,
-    ReadingState State,
+    DateTimeOffset? AddedToLibraryAt,
+    ReadingState? ReadingState,
     decimal? Rating,
     string? ReviewComment,
     DateOnly? StartDate,

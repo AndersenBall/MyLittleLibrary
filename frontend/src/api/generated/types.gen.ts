@@ -4,23 +4,30 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
-export type AddLibraryBookRequest = {
-    coverUrl?: string | null;
-    pageCount?: number | null;
-    format?: EditionFormat | null;
-    isbn?: string | null;
-    workId: string;
-    editionId?: string | null;
-};
-
 export type BookDetails = {
     work: LibraryBook;
-    editions: Array<CatalogEdition>;
     coverUrl?: string | null;
     pageCount?: number | null;
     format?: EditionFormat | null;
     isbn?: string | null;
     inLibrary: boolean;
+    readingState: ReadingState | null;
+    rating?: number | null;
+    reviewComment?: string | null;
+    startDate?: string | null;
+    finishDate?: string | null;
+    editions: Array<CatalogEdition>;
+};
+
+export type BookGalleryEntry = {
+    workId: string;
+    title: string;
+    authors: Array<string>;
+    coverUrl?: string | null;
+    pageCount?: number | null;
+    format?: EditionFormat | null;
+    isbn?: string | null;
+    addedToLibraryAt: string | null;
     readingState: ReadingState | null;
     rating?: number | null;
     reviewComment?: string | null;
@@ -97,17 +104,6 @@ export type CopyDetails = {
 
 export type EditionFormat = 'Print' | 'Ebook' | 'Audiobook';
 
-export type GalleryBook = {
-    workId: string;
-    title: string;
-    authors: Array<string>;
-    coverUrl?: string | null;
-    pageCount?: number | null;
-    format?: EditionFormat | null;
-    isbn?: string | null;
-    addedAt: string;
-};
-
 export type GenreCount = {
     name: string;
     count: number;
@@ -148,20 +144,6 @@ export type LibraryStats = {
     genres: Array<GenreCount>;
 };
 
-export type MarkBookAsReadRequest = {
-    coverUrl?: string | null;
-    pageCount?: number | null;
-    format?: EditionFormat | null;
-    isbn?: string | null;
-    workId: string;
-    editionId?: string | null;
-    state: ReadingState;
-    rating?: number | null;
-    reviewComment?: string | null;
-    startDate?: string | null;
-    finishDate?: string | null;
-};
-
 export type ProblemDetails = {
     type?: string | null;
     title?: string | null;
@@ -171,22 +153,22 @@ export type ProblemDetails = {
     [key: string]: unknown;
 };
 
-export type ReadGalleryBook = {
-    workId: string;
-    title: string;
-    authors: Array<string>;
+export type ReadingState = 'Read' | 'ToBeRead' | 'CurrentlyReading' | 'DidNotFinish';
+
+export type SaveBookRequest = {
     coverUrl?: string | null;
     pageCount?: number | null;
     format?: EditionFormat | null;
     isbn?: string | null;
-    state: ReadingState;
+    workId: string;
+    editionId?: string | null;
+    inLibrary: boolean;
+    state: ReadingState | null;
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
     finishDate?: string | null;
 };
-
-export type ReadingState = 'Read' | 'ToBeRead' | 'CurrentlyReading' | 'DidNotFinish';
 
 export type UpdateBookReadingStateRequest = {
     rating?: number | null;
@@ -271,183 +253,6 @@ export type GetCatalogEditionsResponses = {
 
 export type GetCatalogEditionsResponse = GetCatalogEditionsResponses[keyof GetCatalogEditionsResponses];
 
-export type GetLibraryBooksData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/library/books';
-};
-
-export type GetLibraryBooksResponses = {
-    /**
-     * OK
-     */
-    200: Array<GalleryBook>;
-};
-
-export type GetLibraryBooksResponse = GetLibraryBooksResponses[keyof GetLibraryBooksResponses];
-
-export type AddLibraryBookData = {
-    body: AddLibraryBookRequest;
-    path?: never;
-    query?: never;
-    url: '/api/library/books';
-};
-
-export type AddLibraryBookErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unsupported Media Type
-     */
-    415: unknown;
-    /**
-     * Service Unavailable
-     */
-    503: ProblemDetails;
-};
-
-export type AddLibraryBookError = AddLibraryBookErrors[keyof AddLibraryBookErrors];
-
-export type AddLibraryBookResponses = {
-    /**
-     * OK
-     */
-    200: GalleryBook;
-    /**
-     * Created
-     */
-    201: GalleryBook;
-};
-
-export type AddLibraryBookResponse = AddLibraryBookResponses[keyof AddLibraryBookResponses];
-
-export type RemoveLibraryBookData = {
-    body?: never;
-    path: {
-        workId: string;
-    };
-    query?: never;
-    url: '/api/library/books/{workId}';
-};
-
-export type RemoveLibraryBookErrors = {
-    /**
-     * Not Found
-     */
-    404: unknown;
-};
-
-export type RemoveLibraryBookResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type RemoveLibraryBookResponse = RemoveLibraryBookResponses[keyof RemoveLibraryBookResponses];
-
-export type GetLibraryBookDetailsData = {
-    body?: never;
-    path: {
-        workId: string;
-    };
-    query?: never;
-    url: '/api/library/books/{workId}';
-};
-
-export type GetLibraryBookDetailsErrors = {
-    /**
-     * Not Found
-     */
-    404: unknown;
-};
-
-export type GetLibraryBookDetailsResponses = {
-    /**
-     * OK
-     */
-    200: BookDetails;
-};
-
-export type GetLibraryBookDetailsResponse = GetLibraryBookDetailsResponses[keyof GetLibraryBookDetailsResponses];
-
-export type UpdateLibraryBookCopyData = {
-    body: CopyDetails;
-    path: {
-        workId: string;
-    };
-    query?: never;
-    url: '/api/library/books/{workId}/copy';
-};
-
-export type UpdateLibraryBookCopyErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Conflict
-     */
-    409: ProblemDetails;
-    /**
-     * Unsupported Media Type
-     */
-    415: unknown;
-};
-
-export type UpdateLibraryBookCopyError = UpdateLibraryBookCopyErrors[keyof UpdateLibraryBookCopyErrors];
-
-export type UpdateLibraryBookCopyResponses = {
-    /**
-     * OK
-     */
-    200: GalleryBook;
-};
-
-export type UpdateLibraryBookCopyResponse = UpdateLibraryBookCopyResponses[keyof UpdateLibraryBookCopyResponses];
-
-export type BulkImportLibraryBooksData = {
-    body: BulkImportRequest;
-    path?: never;
-    query?: never;
-    url: '/api/library/bulk-import';
-};
-
-export type BulkImportLibraryBooksErrors = {
-    /**
-     * Bad Request
-     */
-    400: unknown;
-    /**
-     * Unsupported Media Type
-     */
-    415: unknown;
-};
-
-export type BulkImportLibraryBooksResponses = {
-    /**
-     * OK
-     */
-    200: BulkImportResponse;
-};
-
-export type BulkImportLibraryBooksResponse = BulkImportLibraryBooksResponses[keyof BulkImportLibraryBooksResponses];
-
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -462,30 +267,30 @@ export type GetHealthResponses = {
     200: unknown;
 };
 
-export type GetReadBooksData = {
+export type ListBooksData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/api/reading-history/books';
 };
 
-export type GetReadBooksResponses = {
+export type ListBooksResponses = {
     /**
      * OK
      */
-    200: Array<ReadGalleryBook>;
+    200: Array<BookGalleryEntry>;
 };
 
-export type GetReadBooksResponse = GetReadBooksResponses[keyof GetReadBooksResponses];
+export type ListBooksResponse = ListBooksResponses[keyof ListBooksResponses];
 
-export type MarkBookAsReadData = {
-    body: MarkBookAsReadRequest;
+export type SaveBookData = {
+    body: SaveBookRequest;
     path?: never;
     query?: never;
     url: '/api/reading-history/books';
 };
 
-export type MarkBookAsReadErrors = {
+export type SaveBookErrors = {
     /**
      * Bad Request
      */
@@ -508,22 +313,22 @@ export type MarkBookAsReadErrors = {
     503: ProblemDetails;
 };
 
-export type MarkBookAsReadError = MarkBookAsReadErrors[keyof MarkBookAsReadErrors];
+export type SaveBookError = SaveBookErrors[keyof SaveBookErrors];
 
-export type MarkBookAsReadResponses = {
+export type SaveBookResponses = {
     /**
      * OK
      */
-    200: ReadGalleryBook;
+    200: BookGalleryEntry;
     /**
      * Created
      */
-    201: ReadGalleryBook;
+    201: BookGalleryEntry;
 };
 
-export type MarkBookAsReadResponse = MarkBookAsReadResponses[keyof MarkBookAsReadResponses];
+export type SaveBookResponse = SaveBookResponses[keyof SaveBookResponses];
 
-export type RemoveReadBookData = {
+export type GetBookDetailsData = {
     body?: never;
     path: {
         workId: string;
@@ -532,46 +337,21 @@ export type RemoveReadBookData = {
     url: '/api/reading-history/books/{workId}';
 };
 
-export type RemoveReadBookErrors = {
+export type GetBookDetailsErrors = {
     /**
      * Not Found
      */
     404: unknown;
 };
 
-export type RemoveReadBookResponses = {
-    /**
-     * No Content
-     */
-    204: void;
-};
-
-export type RemoveReadBookResponse = RemoveReadBookResponses[keyof RemoveReadBookResponses];
-
-export type GetReadBookDetailsData = {
-    body?: never;
-    path: {
-        workId: string;
-    };
-    query?: never;
-    url: '/api/reading-history/books/{workId}';
-};
-
-export type GetReadBookDetailsErrors = {
-    /**
-     * Not Found
-     */
-    404: unknown;
-};
-
-export type GetReadBookDetailsResponses = {
+export type GetBookDetailsResponses = {
     /**
      * OK
      */
     200: BookDetails;
 };
 
-export type GetReadBookDetailsResponse = GetReadBookDetailsResponses[keyof GetReadBookDetailsResponses];
+export type GetBookDetailsResponse = GetBookDetailsResponses[keyof GetBookDetailsResponses];
 
 export type UpdateBookReadingStateData = {
     body: UpdateBookReadingStateRequest;
@@ -612,7 +392,7 @@ export type UpdateBookReadingStateResponses = {
 
 export type UpdateBookReadingStateResponse = UpdateBookReadingStateResponses[keyof UpdateBookReadingStateResponses];
 
-export type UpdateReadBookCopyData = {
+export type UpdateBookCopyData = {
     body: CopyDetails;
     path: {
         workId: string;
@@ -621,7 +401,7 @@ export type UpdateReadBookCopyData = {
     url: '/api/reading-history/books/{workId}/copy';
 };
 
-export type UpdateReadBookCopyErrors = {
+export type UpdateBookCopyErrors = {
     /**
      * Bad Request
      */
@@ -629,7 +409,7 @@ export type UpdateReadBookCopyErrors = {
     /**
      * Not Found
      */
-    404: ProblemDetails;
+    404: unknown;
     /**
      * Conflict
      */
@@ -640,16 +420,105 @@ export type UpdateReadBookCopyErrors = {
     415: unknown;
 };
 
-export type UpdateReadBookCopyError = UpdateReadBookCopyErrors[keyof UpdateReadBookCopyErrors];
+export type UpdateBookCopyError = UpdateBookCopyErrors[keyof UpdateBookCopyErrors];
 
-export type UpdateReadBookCopyResponses = {
+export type UpdateBookCopyResponses = {
     /**
      * OK
      */
-    200: ReadGalleryBook;
+    200: BookGalleryEntry;
 };
 
-export type UpdateReadBookCopyResponse = UpdateReadBookCopyResponses[keyof UpdateReadBookCopyResponses];
+export type UpdateBookCopyResponse = UpdateBookCopyResponses[keyof UpdateBookCopyResponses];
+
+export type RemoveFromLibraryData = {
+    body?: never;
+    path: {
+        workId: string;
+    };
+    query?: never;
+    url: '/api/reading-history/books/{workId}/library';
+};
+
+export type RemoveFromLibraryErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type RemoveFromLibraryError = RemoveFromLibraryErrors[keyof RemoveFromLibraryErrors];
+
+export type RemoveFromLibraryResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveFromLibraryResponse = RemoveFromLibraryResponses[keyof RemoveFromLibraryResponses];
+
+export type RemoveReadingStateData = {
+    body?: never;
+    path: {
+        workId: string;
+    };
+    query?: never;
+    url: '/api/reading-history/books/{workId}/state';
+};
+
+export type RemoveReadingStateErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type RemoveReadingStateError = RemoveReadingStateErrors[keyof RemoveReadingStateErrors];
+
+export type RemoveReadingStateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveReadingStateResponse = RemoveReadingStateResponses[keyof RemoveReadingStateResponses];
+
+export type BulkImportBooksData = {
+    body: BulkImportRequest;
+    path?: never;
+    query?: never;
+    url: '/api/reading-history/bulk-import';
+};
+
+export type BulkImportBooksErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unsupported Media Type
+     */
+    415: unknown;
+};
+
+export type BulkImportBooksResponses = {
+    /**
+     * OK
+     */
+    200: BulkImportResponse;
+};
+
+export type BulkImportBooksResponse = BulkImportBooksResponses[keyof BulkImportBooksResponses];
 
 export type UpdateBookReviewData = {
     body: UpdateBookReviewRequest;

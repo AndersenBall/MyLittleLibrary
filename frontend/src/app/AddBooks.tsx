@@ -15,6 +15,8 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [action, setAction] = useState<'library' | 'reading'>();
+  const [membershipSave, setMembershipSave] = useState<'library' | undefined>();
+  const [membershipError, setMembershipError] = useState('');
   const browseRequest = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
@@ -48,11 +50,33 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
       if (request.signal.aborted) return;
       setEditions(current => [...new Map([...current, ...page.editions].map(edition => [edition.editionId, edition])).values()]);
       setOffset(page.nextOffset ?? null);
-
     } catch (error) {
       if (!request.signal.aborted) setError(apiMessage(error, 'Couldn’t load editions. Please try again.'));
     } finally {
       if (!request.signal.aborted) { browseRequest.current = null; setLoading(false); }
+    }
+  }
+
+  async function addExistingReadingBookToLibrary() {
+    if (membershipSave) return;
+    setMembershipSave('library'); setMembershipError('');
+    try {
+      const saved = await api.saveBook({ workId: work.workId, inLibrary: true, state: null });
+      setWork(current => ({ ...current, inLibrary: saved.addedToLibraryAt !== null, readingState: saved.readingState }));
+      heading.current?.focus();
+    } catch (error) {
+      setMembershipError(apiMessage(error, 'Couldn’t add this book to your library. Please try again.'));
+    } finally {
+      setMembershipSave(undefined);
+    }
+  }
+
+  function beginLibrarySave() {
+    setMembershipError('');
+    if (work.readingState !== null) {
+      void addExistingReadingBookToLibrary();
+    } else {
+      setAction('library');
     }
   }
 
@@ -61,13 +85,14 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
       <h2 ref={heading} tabIndex={-1}>{work.title}</h2>
       <p>{[work.authors.join(', ') || 'Unknown author', work.firstPublicationYear].filter(Boolean).join(' · ')}</p>
       <div className="edition-actions">
-        <button className={`button ${work.inLibrary ? 'button-added' : 'button-primary'}`} type="button" disabled={work.inLibrary} onClick={() => setAction('library')}>
-          {work.inLibrary ? '✓ In your library' : 'Add to Library'}
+        <button className={`button ${work.inLibrary ? 'button-added' : 'button-primary'}`} type="button" disabled={work.inLibrary || !!membershipSave} onClick={beginLibrarySave}>
+          {membershipSave === 'library' ? 'Adding…' : work.inLibrary ? '✓ In your library' : 'Add to Library'}
         </button>
-        <button className={`button ${work.readingState ? 'button-added' : 'button-secondary'}`} type="button" disabled={!!work.readingState} onClick={() => setAction('reading')}>
+        <button className={`button ${work.readingState ? 'button-added' : 'button-secondary'}`} type="button" disabled={!!work.readingState || !!membershipSave} onClick={() => { setMembershipError(''); setAction('reading'); }}>
           {work.readingState ? `✓ ${readingStateLabels[work.readingState]}` : 'Mark as read'}
         </button>
       </div>
+      {membershipError && <p className="form-message" role="alert">{membershipError}</p>}
       {selected && <p className="edition-details">{selected.editionId === exact?.editionId ? 'Exact ISBN suggestion' : 'Selected suggestion'}: {selected.title}{selected.pageCount != null && ` · ${selected.pageCount} pages`}. You can change or clear any field.</p>}
     </div>
     <details className="work-edition-picker" onToggle={event => {
@@ -98,15 +123,22 @@ function WorkResult({ work: initialWork, api, isbn }: { work: CatalogWork; api: 
     </details>
     {action === 'library' && <CopyDetailsDialog title={work.title} heading="Add to Library" {...options}
       onClose={() => setAction(undefined)} onSave={async copy => {
-        await api.addLibraryBook(work.workId, copy, selected?.editionId);
+        const saved = await api.saveBook({ ...copy, workId: work.workId, inLibrary: true, state: null,
+          ...(selected?.editionId ? { editionId: selected.editionId } : {}) });
+        setWork(current => ({ ...current, inLibrary: saved.addedToLibraryAt !== null, readingState: saved.readingState }));
         focusHeading.current = true;
-        setWork(current => ({ ...current, inLibrary: true }));
       }} />}
-    {action === 'reading' && <ReadingHistoryDialog title={work.title} copy={options}
+    {action === 'reading' && <ReadingHistoryDialog title={work.title} copy={work.inLibrary ? undefined : options}
       onClose={() => setAction(undefined)} onSave={async (entry, copy) => {
-        const saved = await api.markBookAsRead(work.workId, entry, copy, selected?.editionId);
+        const saved = await api.saveBook({
+          ...(work.inLibrary ? {} : copy),
+          ...entry,
+          workId: work.workId,
+          inLibrary: false,
+          ...(!work.inLibrary && selected?.editionId ? { editionId: selected.editionId } : {}),
+        });
+        setWork(current => ({ ...current, inLibrary: saved.addedToLibraryAt !== null, readingState: saved.readingState }));
         focusHeading.current = true;
-        setWork(current => ({ ...current, readingState: saved.state }));
       }} />}
   </article>;
 }

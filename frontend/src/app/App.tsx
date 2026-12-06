@@ -2,9 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } 
 import type { ReactNode } from 'react';
 import {
   type BookCollection,
-  type GalleryBook,
+  type BookGalleryEntry,
   type LibraryApi,
-  type ReadGalleryBook,
 } from '../api/api';
 import { Stars, readingStateLabels } from '../books/BookRating';
 import { BookDetailsDialog } from '../books/BookDetailsDialog';
@@ -42,8 +41,8 @@ function Shell({ route, navigate, signOut, children }: { route: Route; navigate:
 }
 
 function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) => void; api: LibraryApi; readingHistory: boolean }) {
-  const [books, setBooks] = useState<(GalleryBook | ReadGalleryBook)[]>([]);
-  const [selected, setSelected] = useState<GalleryBook | ReadGalleryBook | null>(null);
+  const [books, setBooks] = useState<BookGalleryEntry[]>([]);
+  const [selected, setSelected] = useState<BookGalleryEntry | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [stats, setStats] = useState<Awaited<ReturnType<LibraryApi['getStats']>> | 'error'>();
   const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
@@ -52,7 +51,13 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setState('loading');
-    try { setBooks(await (readingHistory ? api.getReadBooks(signal) : api.getLibraryBooks(signal))); setState('ready'); }
+    try {
+      const entries = await api.listBooks(signal);
+      setBooks(readingHistory ? entries.filter(book => book.readingState !== null) : entries
+        .filter((book): book is BookGalleryEntry & { addedToLibraryAt: string } => book.addedToLibraryAt !== null)
+        .sort((left, right) => Date.parse(right.addedToLibraryAt) - Date.parse(left.addedToLibraryAt) || left.workId.localeCompare(right.workId)));
+      setState('ready');
+    }
     catch (error) { if ((error as Error).name !== 'AbortError') setState('error'); }
   }, [api, readingHistory]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
@@ -86,7 +91,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
       <Cover src={book.coverUrl} title={book.title} authors={book.authors} />
       <div className="book-info"><h2>{book.title}</h2><p>{book.authors.join(', ') || 'Unknown author'}</p>
         {(book.pageCount != null || editionFormatLabel(book.format)) && <p>{[editionFormatLabel(book.format), book.pageCount != null && `${book.pageCount} pages`].filter(Boolean).join(' · ')}</p>}
-        {'state' in book && <><p>{readingStateLabels[book.state]}</p>{book.rating != null && <Stars rating={book.rating} />}</>}
+        {readingHistory && book.readingState !== null && <><p>{readingStateLabels[book.readingState]}</p>{book.rating != null && <Stars rating={book.rating} />}</>}
       </div>
     </button>)}</div>}
     {selected && <BookDetailsDialog workId={selected.workId} title={selected.title} api={api} collection={collection}
@@ -97,7 +102,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         heading.current?.focus();
       }}
       onChange={update => {
-        if (update) setBooks(current => current.map(book => book.workId === selected.workId ? { ...book, ...update } : book));
+        setBooks(current => current.map(book => book.workId === selected.workId ? { ...book, ...update } : book));
         refreshStats();
       }} />}
   </section>;
