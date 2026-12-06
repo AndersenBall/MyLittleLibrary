@@ -15,6 +15,7 @@ export type AddLibraryBookRequest = {
 
 export type BookDetails = {
     work: LibraryBook;
+    editions: Array<CatalogEdition>;
     coverUrl?: string | null;
     pageCount?: number | null;
     format?: EditionFormat | null;

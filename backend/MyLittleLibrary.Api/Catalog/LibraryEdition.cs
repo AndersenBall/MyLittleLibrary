@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Session;
 
 [JsonConverter(typeof(EditionFormatJsonConverter))]
 public enum EditionFormat { Print, Ebook, Audiobook }
@@ -26,6 +27,15 @@ public sealed class LibraryEdition
 
     public CatalogEdition ToSuggestion() => new(EditionId, Title, Format, Publishers, PublicationDate,
         PageCount, Isbn10, Isbn13, CoverUrl, $"https://openlibrary.org/books/{EditionId}", Description);
+
+    internal static async Task<IReadOnlyList<LibraryEdition>> LoadForWorksAsync(
+        IAsyncDocumentSession session, IEnumerable<string> workIds, CancellationToken ct)
+    {
+        var editions = await session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByWork>()
+            .WhereIn(nameof(WorkId), workIds)
+            .WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
+        return editions.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).ToArray();
+    }
 
     public static LibraryEdition From(CatalogEdition edition, string workId) => new()
     {

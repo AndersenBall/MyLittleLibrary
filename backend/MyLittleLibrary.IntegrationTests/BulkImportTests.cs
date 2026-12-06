@@ -126,6 +126,12 @@ public sealed class BulkImportTests
         Assert.Equal("The Hobbit", shelf.Work.Title);
         Assert.Equal((row.PageCount, row.Format, row.CoverUrl), (shelf.PageCount, shelf.Format, shelf.CoverUrl));
         Assert.Equal((shelf.PageCount, shelf.Format, shelf.CoverUrl), (history.PageCount, history.Format, history.CoverUrl));
+        foreach (var details in new[] { shelf, history })
+        {
+            Assert.Equal(new[] { "OL100001M", "OL100004M" }, details.Editions.Select(edition => edition.EditionId));
+            Assert.Equal(300, details.Editions[0].PageCount);
+            Assert.Equal("https://covers.openlibrary.org/b/id/1234-M.jpg?default=false", details.Editions[0].CoverUrl);
+        }
         Assert.Null(shelf.Isbn);
         Assert.Null(history.Isbn);
         Assert.Equal((row.Rating, row.StartDate, row.FinishDate), (history.Rating, history.StartDate, history.FinishDate));
