@@ -12,6 +12,7 @@ public sealed class LibraryFlowTests
     private const string WorkId = "OL10000W";
     private const string EditionId = "OL100001M";
     private const string Isbn = "9780547928227";
+    private const string FormattedIsbn10 = " 0-547-92822-X ";
     private const string Title = "The Hobbit";
     private const string Author = "J. R. R. Tolkien";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -63,7 +64,7 @@ public sealed class LibraryFlowTests
     {
         await using var api = new ApiScenario(Title);
         api.Catalog.EditionPages = [[EditionId], ["OL100002M"]];
-        var results = await GetJsonAsync(api.Client, $"/api/catalog/search?q={Uri.EscapeDataString(Title)}");
+        var results = await GetJsonAsync(api.Client, $"/api/catalog/search?q={Uri.EscapeDataString($" {Title} ")}");
         var work = Assert.Single(results.EnumerateArray(), result => result.GetProperty("workId").GetString() == WorkId);
         Assert.False(work.GetProperty("usesStoredEditions").GetBoolean());
         Assert.Equal(2, work.GetProperty("editions").GetArrayLength());
@@ -425,7 +426,7 @@ public sealed class LibraryFlowTests
         api.Catalog.EditionPages = [[EditionId], ["OL100002M", "OL100004M", "OL100008M"]];
         var client = api.Client; // Start the host and register indexes before comparing database state.
         var before = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
-        var search = await GetJsonAsync(client, $"/api/catalog/search?q={Isbn}");
+        var search = await GetJsonAsync(client, $"/api/catalog/search?q={Uri.EscapeDataString(FormattedIsbn10)}");
         Assert.Contains(search.EnumerateArray(), work => work.GetProperty("workId").GetString() == WorkId);
         var first = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions");
         Assert.Equal(1, first.GetProperty("nextOffset").GetInt32());
@@ -536,7 +537,7 @@ public sealed class LibraryFlowTests
             await seed.SaveChangesAsync(Ct);
         }
 
-        using var search = await api.Client.GetAsync($"/api/catalog/search?q={Isbn}", Ct);
+        using var search = await api.Client.GetAsync($"/api/catalog/search?q={Uri.EscapeDataString(FormattedIsbn10)}", Ct);
         if (hasLocalMatch)
         {
             var work = Assert.Single((await ReadJsonAsync(search, HttpStatusCode.OK)).EnumerateArray());

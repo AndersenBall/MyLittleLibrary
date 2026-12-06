@@ -25,7 +25,7 @@ public sealed class EditionFormatTests
     {
         using var http = new HttpClient(new SearchResponse(physicalFormat)) { BaseAddress = new Uri("https://openlibrary.org/") };
         var catalog = new OpenLibraryClient(http, new CatalogRateLimit(hasContact: false));
-        var works = await catalog.SearchAsync("book", TestContext.Current.CancellationToken);
+        var works = await catalog.SearchAsync("book", canonicalIsbn: null, TestContext.Current.CancellationToken);
         Assert.Equal(expected, Assert.Single(Assert.Single(works).Editions).Format);
     }
 

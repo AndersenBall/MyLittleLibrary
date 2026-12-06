@@ -1,9 +1,6 @@
-using Raven.Client.Documents.Indexes;
-using Raven.Client.Documents.Session;
-
 internal static class Isbn
 {
-    // Canonical ISBN-13 lets both ISBN forms address the same cached edition.
+    // Both input formats normalize to ISBN-13.
     public static string? Normalize(string? value)
     {
         if (value is null) return null;
@@ -18,18 +15,6 @@ internal static class Isbn
         if (isbn.Length != 13 || !isbn.All(IsDigit) || !(isbn.StartsWith("978", StringComparison.Ordinal) || isbn.StartsWith("979", StringComparison.Ordinal)))
             return null;
         return isbn[12] - '0' == Check13(isbn) ? isbn : null;
-    }
-
-    public static Task<List<LibraryEdition>> FindEditionsAsync(IAsyncDocumentSession session,
-        IEnumerable<string> canonicalIsbns, CancellationToken ct)
-    {
-        var isbn13s = canonicalIsbns.Distinct(StringComparer.Ordinal).ToArray();
-        if (isbn13s.Length == 0) return Task.FromResult(new List<LibraryEdition>());
-        var isbn10s = isbn13s.Where(isbn => isbn.StartsWith("978", StringComparison.Ordinal)).Select(To10).ToArray();
-        var query = session.Advanced.AsyncDocumentQuery<LibraryEdition, LibraryEditionsByIsbn>()
-            .OpenSubclause().WhereIn(nameof(LibraryEdition.Isbn13), isbn13s);
-        if (isbn10s.Length > 0) query.OrElse().WhereIn(nameof(LibraryEdition.Isbn10), isbn10s);
-        return query.CloseSubclause().WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
     }
 
     private static bool IsDigit(char c) => c is >= '0' and <= '9';
@@ -47,10 +32,4 @@ internal static class Isbn
         var check = (11 - sum % 11) % 11;
         return digits + (check == 10 ? "X" : check.ToString());
     }
-}
-
-// Register at startup rather than letting the first ISBN lookup create an auto-index.
-internal sealed class LibraryEditionsByIsbn : AbstractIndexCreationTask<LibraryEdition>
-{
-    public LibraryEditionsByIsbn() => Map = editions => from edition in editions select new { edition.Isbn10, edition.Isbn13 };
 }
