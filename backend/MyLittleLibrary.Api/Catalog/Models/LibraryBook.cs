@@ -16,5 +16,3 @@ public sealed class LibraryBook
     public static string DocumentId(string workId) => "LibraryBooks/" + workId;
     public static bool IsValidWorkId(string workId) => Regex.IsMatch(workId, "\\AOL[0-9]{1,15}W\\z", RegexOptions.CultureInvariant);
 }
-
-internal sealed record WorkImport(LibraryBook Work, CatalogEdition[] Editions);
