@@ -11,13 +11,13 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
-    public async Task<CatalogWork[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct)
+    public async Task<CatalogSearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct)
     {
         var providerQuery = $"{(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}")} {SearchLanguageFilter}";
         using var response = await SearchDocumentsAsync(providerQuery, limit: 12, SearchFields, ct);
         var docs = response.RootElement.GetProperty("docs");
 
-        var results = new List<CatalogWork>();
+        var results = new List<CatalogSearchHit>();
 
         foreach (var work in docs.EnumerateArray())
         {
@@ -31,26 +31,18 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
                 editions.Add(id, CreateEdition(id, Text(doc, "title") ?? title, Texts(doc, "format").FirstOrDefault(), Texts(doc, "publisher"),
                     Texts(doc, "publish_date").FirstOrDefault(), Texts(doc, "isbn"), PositiveInt(Property(doc, "cover_i"))));
             }
-            results.Add(new CatalogWork(workId, title, Texts(work, "author_name"),
-                PositiveInt(Property(work, "first_publish_year")), [.. editions.Values])
-            {
-                InLibrary = false,
-                ReadingState = null
-            });
+            results.Add(new CatalogSearchHit(workId, title, Texts(work, "author_name"),
+                PositiveInt(Property(work, "first_publish_year")), [.. editions.Values]));
         }
         return [.. results];
     }
 
-    internal async Task<CatalogEditionPage?> BrowseEditionPageAsync(string workId, int offset, CancellationToken ct)
+    internal async Task<(CatalogEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, CancellationToken ct)
     {
         if (await FetchEditionPageAsync(workId, offset, limit: 25, ct) is not { } page) return null;
         var (total, editions, englishIds) = page;
         var next = offset + editions.Length;
-        return new CatalogEditionPage(editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null)
-        {
-            InLibrary = false,
-            ReadingState = null
-        };
+        return (editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null);
     }
 
     internal async Task<LibraryBook?> FetchWorkMetadataAsync(string workId, CancellationToken ct)

@@ -60,6 +60,27 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task StoredWorkWithoutEditionsDoesNotFallBackToProviderSuggestions()
+    {
+        await using var api = new ApiScenario(Title);
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            await seed.StoreAsync(new LibraryBook
+            {
+                WorkId = WorkId, Title = Title, Authors = [Author], Subjects = [], Series = [], EditionsImported = true
+            }, LibraryBook.DocumentId(WorkId), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        var results = await GetJsonAsync(api.Client, $"/api/catalog/search?q={Uri.EscapeDataString(Title)}");
+        var work = Assert.Single(results.EnumerateArray(), result => result.GetProperty("workId").GetString() == WorkId);
+        Assert.True(work.GetProperty("usesStoredEditions").GetBoolean());
+        Assert.Empty(work.GetProperty("editions").EnumerateArray());
+        Assert.Equal("/search.json", Assert.Single(api.Catalog.Requests).AbsolutePath);
+        Assert.Equal(1, await DocumentCountAsync(api));
+    }
+
+    [Fact]
     public async Task UnstoredTextSearchKeepsOpenLibraryEditionSuggestionsAndPaging()
     {
         await using var api = new ApiScenario(Title);
