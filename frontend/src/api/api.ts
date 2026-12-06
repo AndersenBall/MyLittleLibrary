@@ -1,7 +1,14 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, CopyDetails, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
-import { addLibraryBook as add, bulkImportLibraryBooks, getLibraryBookDetails, getReadBookDetails, getCatalogEditions as editions, getLibraryBooks as list, getLibraryStats, getReadBooks as listRead, markBookAsRead as markRead, removeLibraryBook, removeReadBook, searchCatalog as search, updateBookReadingState, updateBookReview, updateLibraryBookCopy, updateReadBookCopy } from './generated/sdk.gen';
-export type { BookDetails, BulkImportResult, BulkImportRow, BulkImportResponse, CatalogEdition, CatalogWork, CopyDetails, EditionFormat, GalleryBook, ReadGalleryBook, ReadingState } from './generated/types.gen';
+import type { BulkImportRow, CopyDetails, SaveBookRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import {
+  bulkImportBooks, getBookDetails, getCatalogEditions as editions, getLibraryStats, listBooks,
+  removeFromLibrary, removeReadingState, saveBook, searchCatalog as search, updateBookCopy,
+  updateBookReadingState, updateBookReview,
+} from './generated/sdk.gen';
+export type {
+  BookDetails, BookGalleryEntry, BulkImportResult, BulkImportRow, BulkImportResponse,
+  CatalogEdition, CatalogWork, CopyDetails, EditionFormat, ReadingState,
+} from './generated/types.gen';
 export type BookCollection = 'library' | 'reading history';
 export type BookReview = UpdateBookReviewRequest;
 export type ReadingHistoryInput = UpdateBookReadingStateRequest;
@@ -30,44 +37,35 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async getCatalogEditions(workId: string, offset: number, signal: AbortSignal, onStatus?: StatusObserver) {
       return (await editions({ client, path: { workId }, query: { offset }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async getLibraryBooks(signal?: AbortSignal) {
-      return (await list({ client, signal, throwOnError: true })).data;
-    },
-    async getReadBooks(signal?: AbortSignal) {
-      return (await listRead({ client, signal, throwOnError: true })).data;
+    async listBooks(signal?: AbortSignal) {
+      return (await listBooks({ client, signal, throwOnError: true })).data;
     },
     async getStats(signal?: AbortSignal) {
       return (await getLibraryStats({ client, signal, throwOnError: true })).data;
     },
-    async getBookDetails(collection: BookCollection, workId: string, signal?: AbortSignal) {
-      const get = collection === 'library' ? getLibraryBookDetails : getReadBookDetails;
-      return (await get({ client, path: { workId }, signal, throwOnError: true })).data;
+    async getBookDetails(workId: string, signal?: AbortSignal) {
+      return (await getBookDetails({ client, path: { workId }, signal, throwOnError: true })).data;
     },
-    async addLibraryBook(workId: string, copy: CopyDetails, editionId?: string) {
-      return (await add({ client, body: { workId, editionId, ...copy }, throwOnError: true })).data;
+    async saveBook(body: SaveBookRequest) {
+      return (await saveBook({ client, body, throwOnError: true })).data;
     },
     async bulkImportBooks(rows: BulkImportRow[], signal: AbortSignal, onStatus?: StatusObserver) {
-      return (await bulkImportLibraryBooks({ client, body: { rows }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
+      return (await bulkImportBooks({ client, body: { rows }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async markBookAsRead(workId: string, entry: ReadingHistoryInput, copy: CopyDetails = {}, editionId?: string) {
-      return (await markRead({ client, body: { workId, editionId, ...entry, ...copy }, throwOnError: true })).data;
+    async removeFromLibrary(workId: string) {
+      await removeFromLibrary({ client, path: { workId }, throwOnError: true });
     },
-    async removeLibraryBook(workId: string) {
-      await removeLibraryBook({ client, path: { workId }, throwOnError: true });
+    async removeReadingState(workId: string) {
+      await removeReadingState({ client, path: { workId }, throwOnError: true });
     },
-    async removeReadBook(workId: string) {
-      await removeReadBook({ client, path: { workId }, throwOnError: true });
+    async updateBookReadingState(workId: string, body: ReadingHistoryInput) {
+      await updateBookReadingState({ client, path: { workId }, body, throwOnError: true });
     },
-    async updateBookReadingState(workId: string, entry: ReadingHistoryInput) {
-      await updateBookReadingState({ client, path: { workId }, body: entry, throwOnError: true });
+    async updateBookReview(workId: string, body: BookReview) {
+      await updateBookReview({ client, path: { workId }, body, throwOnError: true });
     },
-    async updateBookReview(workId: string, review: BookReview) {
-      await updateBookReview({ client, path: { workId }, body: review, throwOnError: true });
-    },
-    async updateBookCopy(collection: BookCollection, workId: string, body: CopyDetails) {
-      if (collection === 'library')
-        return (await updateLibraryBookCopy({ client, path: { workId }, body, throwOnError: true })).data;
-      return (await updateReadBookCopy({ client, path: { workId }, body, throwOnError: true })).data;
+    async updateBookCopy(workId: string, body: CopyDetails) {
+      return (await updateBookCopy({ client, path: { workId }, body, throwOnError: true })).data;
     },
   };
 }

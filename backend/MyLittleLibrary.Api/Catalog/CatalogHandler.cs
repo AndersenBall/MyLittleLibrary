@@ -90,12 +90,11 @@ public static class CatalogHandler
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         using var session = store.OpenAsyncSession();
-        var shelves = await session.LoadAsync<LibraryEntry>(ids.Select(id => LibraryEntry.DocumentId(ownerKey, id)), ct);
-        var history = await session.LoadAsync<ReadingHistoryEntry>(ids.Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), ct);
-        return ids.ToDictionary(
-            id => id,
-            id => (shelves[LibraryEntry.DocumentId(ownerKey, id)] is not null,
-                history[ReadingHistoryEntry.DocumentId(ownerKey, id)]?.State),
-            StringComparer.Ordinal);
+        var entries = await session.LoadAsync<ReadingHistoryEntry>(ids.Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), ct);
+        return ids.ToDictionary(id => id, id =>
+        {
+            var entry = entries[ReadingHistoryEntry.DocumentId(ownerKey, id)];
+            return (entry?.AddedToLibraryAt is not null, entry?.State);
+        }, StringComparer.Ordinal);
     }
 }

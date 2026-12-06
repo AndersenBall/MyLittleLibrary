@@ -10,9 +10,8 @@ namespace MyLittleLibrary.IntegrationTests;
 
 public sealed class BulkImportTests
 {
-    private const string BooksPath = "/api/library/books";
-    private const string ReadPath = "/api/reading-history/books";
-    private const string BulkPath = "/api/library/bulk-import";
+    private const string ReadingPath = "/api/reading-history/books";
+    private const string BulkPath = "/api/reading-history/bulk-import";
     private const string CachedWork = "OL20000W";
     private const string OtherWork = "OL20001W";
     private const string ColdWork = "OL10000W";
@@ -54,22 +53,21 @@ public sealed class BulkImportTests
         Assert.Equal(["historyOnly", "libraryOnly", "existing", "existing", "needsLookup", "needsLookup"],
             actual.Select(result => result.Status));
 
-        var shelf = Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath));
-        Assert.Equal(CachedWork, shelf.WorkId);
-        Assert.Equal((336, EditionFormat.Print, Match), (shelf.PageCount, shelf.Format, shelf.Isbn));
-        var read = Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath));
-        Assert.Equal((CachedWork, ReadingState.Read, (decimal?)3.5m), (read.WorkId, read.State, read.Rating));
-        Assert.Equal(EditionFormat.Audiobook, read.Format); // The CSV user's format wins.
-        Assert.Null(read.PageCount); // Conflicting catalog counts are not copied.
-        Assert.Null(read.Isbn); // Neither ISBN-10 nor ISBN-13 lookup identifiers are copied.
-        Assert.Equal(date, (await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{CachedWork}")).FinishDate);
+        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        Assert.NotNull(entry.AddedToLibraryAt);
+        Assert.Equal((CachedWork, (ReadingState?)ReadingState.Read, (decimal?)3.5m), (entry.WorkId, entry.ReadingState, entry.Rating));
+        Assert.Equal(EditionFormat.Audiobook, entry.Format); // The first CSV user's format wins.
+        Assert.Null(entry.PageCount); // Conflicting catalog counts are not copied.
+        Assert.Null(entry.Isbn); // Lookup ISBNs do not set the personal ISBN.
+        Assert.Equal(date, (await GetAsync<BookDetails>(api.Client, $"{ReadingPath}/{CachedWork}")).FinishDate);
 
         using var other = api.CreateClient("other reader");
-        Assert.Empty(await GetAsync<GalleryBook[]>(other, BooksPath));
-        Assert.Empty(await GetAsync<ReadGalleryBook[]>(other, ReadPath));
+        Assert.Empty(await GetAsync<BookGalleryEntry[]>(other, ReadingPath));
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(other, [rows[1]])).Status);
-        Assert.Equal(ReadingState.ToBeRead, Assert.Single(await GetAsync<ReadGalleryBook[]>(other, ReadPath)).State);
-        Assert.Equal(ReadingState.Read, Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath)).State);
+        var otherEntry = Assert.Single(await GetAsync<BookGalleryEntry[]>(other, ReadingPath));
+        Assert.NotNull(otherEntry.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.ToBeRead, otherEntry.ReadingState);
+        Assert.Equal((ReadingState?)ReadingState.Read, Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath)).ReadingState);
         Assert.Empty(api.Catalog.Requests);
     }
 
@@ -97,16 +95,16 @@ public sealed class BulkImportTests
         var reimport = await ImportAsync(api.Client,
             [new() { Isbn = "0-547-92822-X", IsOwned = true, State = ReadingState.ToBeRead }]);
         Assert.Equal("libraryOnly", Assert.Single(reimport).Status);
-        var shelf = Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath));
-        Assert.Equal((CachedWork, (int?)336, (EditionFormat?)EditionFormat.Print), (shelf.WorkId, shelf.PageCount, shelf.Format));
-        var read = Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath));
-        Assert.Equal((CachedWork, ReadingState.Read, (decimal?)4), (read.WorkId, read.State, read.Rating));
-        Assert.Null(read.Isbn);
+        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        Assert.True(entry.AddedToLibraryAt is not null);
+        Assert.Equal((CachedWork, (ReadingState?)ReadingState.Read, (int?)336, (EditionFormat?)EditionFormat.Print),
+            (entry.WorkId, entry.ReadingState, entry.PageCount, entry.Format));
+        Assert.Null(entry.Isbn);
         Assert.Empty(api.Catalog.Requests);
     }
 
     [Fact]
-    public async Task ResolvedCatalogRowCommitsAllEditionsAndBothCopiesAndReimportPreservesEdits()
+    public async Task ResolvedCatalogRowCommitsAllEditionsAndOneUnifiedEntryAndReimportPreservesEdits()
     {
         await using var api = new ApiScenario();
         api.Catalog.EditionPages = [["OL100001M"], ["OL100004M"]];
@@ -121,20 +119,13 @@ public sealed class BulkImportTests
         Assert.Equal(0, (await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct)).CountOfDocuments);
         api.Catalog.FailEditionOffset = null;
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(api.Client, [row])).Status);
-        var shelf = await GetAsync<BookDetails>(api.Client, $"{BooksPath}/{ColdWork}");
-        var history = await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{ColdWork}");
-        Assert.Equal("The Hobbit", shelf.Work.Title);
-        Assert.Equal((row.PageCount, row.Format, row.CoverUrl), (shelf.PageCount, shelf.Format, shelf.CoverUrl));
-        Assert.Equal((shelf.PageCount, shelf.Format, shelf.CoverUrl), (history.PageCount, history.Format, history.CoverUrl));
-        foreach (var details in new[] { shelf, history })
-        {
-            Assert.Equal(new[] { "OL100001M", "OL100004M" }, details.Editions.Select(edition => edition.EditionId));
-            Assert.Equal(300, details.Editions[0].PageCount);
-            Assert.Equal("https://covers.openlibrary.org/b/id/1234-M.jpg?default=false", details.Editions[0].CoverUrl);
-        }
-        Assert.Null(shelf.Isbn);
-        Assert.Null(history.Isbn);
-        Assert.Equal((row.Rating, row.StartDate, row.FinishDate), (history.Rating, history.StartDate, history.FinishDate));
+        var details = await GetAsync<BookDetails>(api.Client, $"{ReadingPath}/{ColdWork}");
+        Assert.Equal("The Hobbit", details.Work.Title);
+        Assert.Equal((row.PageCount, row.Format, row.CoverUrl), (details.PageCount, details.Format, details.CoverUrl));
+        Assert.True(details.InLibrary);
+        Assert.Equal((ReadingState?)ReadingState.Read, details.ReadingState);
+        Assert.Null(details.Isbn);
+        Assert.Equal((row.Rating, row.StartDate, row.FinishDate), (details.Rating, details.StartDate, details.FinishDate));
         using (var verify = api.Store.OpenAsyncSession())
         {
             var editions = await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct);
@@ -143,18 +134,17 @@ public sealed class BulkImportTests
             Assert.Equal(300, edition.PageCount);
             Assert.Contains(editions, edition => edition.EditionId == "OL100004M" && edition.WorkId == ColdWork);
         }
-        using var edit = await api.Client.PutAsJsonAsync($"{BooksPath}/{ColdWork}/copy", new { pageCount = 340 }, Ct);
+        using var edit = await api.Client.PutAsJsonAsync($"{ReadingPath}/{ColdWork}/copy", new { pageCount = 340 }, Ct);
         Assert.True(edit.IsSuccessStatusCode);
         BulkImportRow changed = new() { WorkId = ColdWork, IsOwned = true, State = ReadingState.DidNotFinish, PageCount = 900 };
         Assert.Equal("existing", Assert.Single(await ImportAsync(api.Client, [changed])).Status);
-        Assert.Equal(340, (await GetAsync<BookDetails>(api.Client, $"{BooksPath}/{ColdWork}")).PageCount);
-        Assert.Equal(336, (await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{ColdWork}")).PageCount);
+        Assert.Equal(340, (await GetAsync<BookDetails>(api.Client, $"{ReadingPath}/{ColdWork}")).PageCount);
         Assert.Equal(2, api.Catalog.Requests.Count(uri => uri.AbsolutePath == "/search.json"));
         Assert.Equal(4, api.Catalog.Requests.Count(uri => uri.AbsolutePath.EndsWith("/editions.json", StringComparison.Ordinal)));
     }
 
     [Fact]
-    public async Task FailedResolvedRowRollsBackWorkAndBothEntriesWithoutStoppingLaterRows()
+    public async Task FailedResolvedRowRollsBackWorkAndEntryWithoutStoppingLaterRows()
     {
         await using var api = new ApiScenario();
         string? wrongChangeVector;
@@ -184,8 +174,11 @@ public sealed class BulkImportTests
         var results = await ImportAsync(api.Client, failingRows);
         Assert.True(rejected);
         Assert.Equal(["failed", "failed", "libraryAndHistory"], results.Select(result => result.Status));
-        Assert.Equal(CachedWork, Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath)).WorkId);
-        Assert.Equal(CachedWork, Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath)).WorkId);
+        var surviving = await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath);
+        Assert.Single(surviving);
+        Assert.Equal(CachedWork, surviving[0].WorkId);
+        Assert.True(surviving[0].AddedToLibraryAt is not null);
+        Assert.Equal((ReadingState?)ReadingState.CurrentlyReading, surviving[0].ReadingState);
         using (var verify = api.Store.OpenAsyncSession())
         {
             Assert.Null(await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(ColdWork), Ct));
@@ -196,12 +189,12 @@ public sealed class BulkImportTests
         reject = false;
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(api.Client,
             [new() { WorkId = ColdWork, IsOwned = true, State = ReadingState.DidNotFinish, Rating = 4 }])).Status);
-        var retried = await GetAsync<BookDetails>(api.Client, $"{ReadPath}/{ColdWork}");
-        Assert.Equal((ReadingState.DidNotFinish, (decimal?)4), (retried.ReadingState, retried.Rating));
+        var retried = await GetAsync<BookDetails>(api.Client, $"{ReadingPath}/{ColdWork}");
+        Assert.Equal(((ReadingState?)ReadingState.DidNotFinish, (decimal?)4), (retried.ReadingState, retried.Rating));
     }
 
     [Fact]
-    public async Task ExistingShelfDoesNotPreventAHistoryOnlyImport()
+    public async Task ExistingUnifiedEntryDoesNotPreventAHistoryOnlyImport()
     {
         await using var api = new ApiScenario();
         using (var seed = api.Store.OpenAsyncSession())
@@ -209,13 +202,15 @@ public sealed class BulkImportTests
             await seed.StoreAsync(Work(CachedWork), LibraryBook.DocumentId(CachedWork), Ct);
             await seed.SaveChangesAsync(Ct);
         }
-        using var add = await api.Client.PostAsJsonAsync(BooksPath, new { workId = CachedWork, pageCount = 340 }, Ct);
+        using var add = await api.Client.PostAsJsonAsync(ReadingPath, new { workId = CachedWork, inLibrary = true, state = (ReadingState?)null, pageCount = 340 }, Ct);
         Assert.Equal(HttpStatusCode.Created, add.StatusCode);
         var imported = await ImportAsync(api.Client,
             [new() { WorkId = CachedWork, State = ReadingState.Read, IsOwned = false, PageCount = 336 }]);
         Assert.Equal("historyOnly", Assert.Single(imported).Status);
-        Assert.Equal(340, Assert.Single(await GetAsync<GalleryBook[]>(api.Client, BooksPath)).PageCount);
-        Assert.Equal(336, Assert.Single(await GetAsync<ReadGalleryBook[]>(api.Client, ReadPath)).PageCount);
+        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        Assert.NotNull(entry.AddedToLibraryAt);
+        Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
+        Assert.Equal(340, entry.PageCount); // Adding history never replaces an existing shared copy.
         Assert.Empty(api.Catalog.Requests);
     }
 
@@ -263,17 +258,17 @@ public sealed class BulkImportTests
         Publishers = [], Format = format, PageCount = pages
     };
 
-    private static async Task<BulkImportResult[]> ImportAsync(HttpClient client, BulkImportRow[] rows)
-    {
-        using var response = await client.PostAsJsonAsync(BulkPath, new BulkImportRequest { Rows = rows }, Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return Assert.IsType<BulkImportResponse>(await response.Content.ReadFromJsonAsync<BulkImportResponse>(Ct)).Results;
-    }
-
     private static async Task<T> GetAsync<T>(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return Assert.IsType<T>(await response.Content.ReadFromJsonAsync<T>(Ct));
+    }
+
+    private static async Task<BulkImportResult[]> ImportAsync(HttpClient client, BulkImportRow[] rows)
+    {
+        using var response = await client.PostAsJsonAsync(BulkPath, new BulkImportRequest { Rows = rows }, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<BulkImportResponse>(await response.Content.ReadFromJsonAsync<BulkImportResponse>(Ct)).Results;
     }
 }

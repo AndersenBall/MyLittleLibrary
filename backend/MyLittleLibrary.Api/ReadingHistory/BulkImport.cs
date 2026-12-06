@@ -116,27 +116,18 @@ public static class BulkImportHandler
 
             try
             {
-                // The same create-only transaction handles both cached matches and resolved catalog rows.
-                var saved = await BookStore.SaveAsync(workId, row.EditionId, ownerKey, store, catalog, logger,
-                    row.IsOwned ? () =>
-                    {
-                        var entry = new LibraryEntry { OwnerKey = ownerKey, WorkId = workId, AddedAt = DateTimeOffset.UtcNow };
-                        entry.SetCopy(copy);
-                        return entry;
-                    } : null,
-                    () =>
-                    {
-                        var entry = new ReadingHistoryEntry
-                        {
-                            OwnerKey = ownerKey, WorkId = workId, State = row.State,
-                            Rating = row.Rating, StartDate = row.StartDate, FinishDate = finishDate
-                        };
-                        entry.SetCopy(copy);
-                        return entry;
-                    }, ct);
+                var entry = new ReadingHistoryEntry
+                {
+                    OwnerKey = ownerKey,
+                    WorkId = workId,
+                    AddedToLibraryAt = row.IsOwned ? DateTimeOffset.UtcNow : null
+                };
+                entry.SetCopy(copy);
+                entry.SetReading(row.State, row.Rating, startDate: row.StartDate, finishDate: finishDate);
+                var saved = await BookStore.SaveAsync(entry, row.EditionId, store, catalog, logger, ct);
                 results[index] = new()
                 {
-                    Status = (saved.ShelfCreated, saved.HistoryCreated) switch
+                    Status = (saved.LibraryAdded, saved.HistoryAdded) switch
                     {
                         (true, true) => "libraryAndHistory",
                         (true, false) => "libraryOnly",

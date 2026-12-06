@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddLibraryBookData, AddLibraryBookErrors, AddLibraryBookResponses, BulkImportLibraryBooksData, BulkImportLibraryBooksErrors, BulkImportLibraryBooksResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryBookDetailsData, GetLibraryBookDetailsErrors, GetLibraryBookDetailsResponses, GetLibraryBooksData, GetLibraryBooksResponses, GetLibraryStatsData, GetLibraryStatsResponses, GetReadBookDetailsData, GetReadBookDetailsErrors, GetReadBookDetailsResponses, GetReadBooksData, GetReadBooksResponses, MarkBookAsReadData, MarkBookAsReadErrors, MarkBookAsReadResponses, RemoveLibraryBookData, RemoveLibraryBookErrors, RemoveLibraryBookResponses, RemoveReadBookData, RemoveReadBookErrors, RemoveReadBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses, UpdateLibraryBookCopyData, UpdateLibraryBookCopyErrors, UpdateLibraryBookCopyResponses, UpdateReadBookCopyData, UpdateReadBookCopyErrors, UpdateReadBookCopyResponses } from './types.gen';
+import type { BulkImportBooksData, BulkImportBooksErrors, BulkImportBooksResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryStatsData, GetLibraryStatsResponses, ListBooksData, ListBooksResponses, RemoveFromLibraryData, RemoveFromLibraryErrors, RemoveFromLibraryResponses, RemoveReadingStateData, RemoveReadingStateErrors, RemoveReadingStateResponses, SaveBookData, SaveBookErrors, SaveBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookCopyData, UpdateBookCopyErrors, UpdateBookCopyResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,44 +22,11 @@ export const searchCatalog = <ThrowOnError extends boolean = false>(options?: Op
 
 export const getCatalogEditions = <ThrowOnError extends boolean = false>(options: Options<GetCatalogEditionsData, ThrowOnError>): RequestResult<GetCatalogEditionsResponses, GetCatalogEditionsErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogEditionsResponses, GetCatalogEditionsErrors, ThrowOnError>({ url: '/api/catalog/works/{workId}/editions', ...options });
 
-export const getLibraryBooks = <ThrowOnError extends boolean = false>(options?: Options<GetLibraryBooksData, ThrowOnError>): RequestResult<GetLibraryBooksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLibraryBooksResponses, unknown, ThrowOnError>({ url: '/api/library/books', ...options });
-
-export const addLibraryBook = <ThrowOnError extends boolean = false>(options: Options<AddLibraryBookData, ThrowOnError>): RequestResult<AddLibraryBookResponses, AddLibraryBookErrors, ThrowOnError> => (options.client ?? client).post<AddLibraryBookResponses, AddLibraryBookErrors, ThrowOnError>({
-    url: '/api/library/books',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const removeLibraryBook = <ThrowOnError extends boolean = false>(options: Options<RemoveLibraryBookData, ThrowOnError>): RequestResult<RemoveLibraryBookResponses, RemoveLibraryBookErrors, ThrowOnError> => (options.client ?? client).delete<RemoveLibraryBookResponses, RemoveLibraryBookErrors, ThrowOnError>({ url: '/api/library/books/{workId}', ...options });
-
-export const getLibraryBookDetails = <ThrowOnError extends boolean = false>(options: Options<GetLibraryBookDetailsData, ThrowOnError>): RequestResult<GetLibraryBookDetailsResponses, GetLibraryBookDetailsErrors, ThrowOnError> => (options.client ?? client).get<GetLibraryBookDetailsResponses, GetLibraryBookDetailsErrors, ThrowOnError>({ url: '/api/library/books/{workId}', ...options });
-
-export const updateLibraryBookCopy = <ThrowOnError extends boolean = false>(options: Options<UpdateLibraryBookCopyData, ThrowOnError>): RequestResult<UpdateLibraryBookCopyResponses, UpdateLibraryBookCopyErrors, ThrowOnError> => (options.client ?? client).put<UpdateLibraryBookCopyResponses, UpdateLibraryBookCopyErrors, ThrowOnError>({
-    url: '/api/library/books/{workId}/copy',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const bulkImportLibraryBooks = <ThrowOnError extends boolean = false>(options: Options<BulkImportLibraryBooksData, ThrowOnError>): RequestResult<BulkImportLibraryBooksResponses, BulkImportLibraryBooksErrors, ThrowOnError> => (options.client ?? client).post<BulkImportLibraryBooksResponses, BulkImportLibraryBooksErrors, ThrowOnError>({
-    url: '/api/library/bulk-import',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({ url: '/health', ...options });
 
-export const getReadBooks = <ThrowOnError extends boolean = false>(options?: Options<GetReadBooksData, ThrowOnError>): RequestResult<GetReadBooksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetReadBooksResponses, unknown, ThrowOnError>({ url: '/api/reading-history/books', ...options });
+export const listBooks = <ThrowOnError extends boolean = false>(options?: Options<ListBooksData, ThrowOnError>): RequestResult<ListBooksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListBooksResponses, unknown, ThrowOnError>({ url: '/api/reading-history/books', ...options });
 
-export const markBookAsRead = <ThrowOnError extends boolean = false>(options: Options<MarkBookAsReadData, ThrowOnError>): RequestResult<MarkBookAsReadResponses, MarkBookAsReadErrors, ThrowOnError> => (options.client ?? client).post<MarkBookAsReadResponses, MarkBookAsReadErrors, ThrowOnError>({
+export const saveBook = <ThrowOnError extends boolean = false>(options: Options<SaveBookData, ThrowOnError>): RequestResult<SaveBookResponses, SaveBookErrors, ThrowOnError> => (options.client ?? client).post<SaveBookResponses, SaveBookErrors, ThrowOnError>({
     url: '/api/reading-history/books',
     ...options,
     headers: {
@@ -68,9 +35,7 @@ export const markBookAsRead = <ThrowOnError extends boolean = false>(options: Op
     }
 });
 
-export const removeReadBook = <ThrowOnError extends boolean = false>(options: Options<RemoveReadBookData, ThrowOnError>): RequestResult<RemoveReadBookResponses, RemoveReadBookErrors, ThrowOnError> => (options.client ?? client).delete<RemoveReadBookResponses, RemoveReadBookErrors, ThrowOnError>({ url: '/api/reading-history/books/{workId}', ...options });
-
-export const getReadBookDetails = <ThrowOnError extends boolean = false>(options: Options<GetReadBookDetailsData, ThrowOnError>): RequestResult<GetReadBookDetailsResponses, GetReadBookDetailsErrors, ThrowOnError> => (options.client ?? client).get<GetReadBookDetailsResponses, GetReadBookDetailsErrors, ThrowOnError>({ url: '/api/reading-history/books/{workId}', ...options });
+export const getBookDetails = <ThrowOnError extends boolean = false>(options: Options<GetBookDetailsData, ThrowOnError>): RequestResult<GetBookDetailsResponses, GetBookDetailsErrors, ThrowOnError> => (options.client ?? client).get<GetBookDetailsResponses, GetBookDetailsErrors, ThrowOnError>({ url: '/api/reading-history/books/{workId}', ...options });
 
 export const updateBookReadingState = <ThrowOnError extends boolean = false>(options: Options<UpdateBookReadingStateData, ThrowOnError>): RequestResult<UpdateBookReadingStateResponses, UpdateBookReadingStateErrors, ThrowOnError> => (options.client ?? client).put<UpdateBookReadingStateResponses, UpdateBookReadingStateErrors, ThrowOnError>({
     url: '/api/reading-history/books/{workId}',
@@ -81,8 +46,21 @@ export const updateBookReadingState = <ThrowOnError extends boolean = false>(opt
     }
 });
 
-export const updateReadBookCopy = <ThrowOnError extends boolean = false>(options: Options<UpdateReadBookCopyData, ThrowOnError>): RequestResult<UpdateReadBookCopyResponses, UpdateReadBookCopyErrors, ThrowOnError> => (options.client ?? client).put<UpdateReadBookCopyResponses, UpdateReadBookCopyErrors, ThrowOnError>({
+export const updateBookCopy = <ThrowOnError extends boolean = false>(options: Options<UpdateBookCopyData, ThrowOnError>): RequestResult<UpdateBookCopyResponses, UpdateBookCopyErrors, ThrowOnError> => (options.client ?? client).put<UpdateBookCopyResponses, UpdateBookCopyErrors, ThrowOnError>({
     url: '/api/reading-history/books/{workId}/copy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const removeFromLibrary = <ThrowOnError extends boolean = false>(options: Options<RemoveFromLibraryData, ThrowOnError>): RequestResult<RemoveFromLibraryResponses, RemoveFromLibraryErrors, ThrowOnError> => (options.client ?? client).delete<RemoveFromLibraryResponses, RemoveFromLibraryErrors, ThrowOnError>({ url: '/api/reading-history/books/{workId}/library', ...options });
+
+export const removeReadingState = <ThrowOnError extends boolean = false>(options: Options<RemoveReadingStateData, ThrowOnError>): RequestResult<RemoveReadingStateResponses, RemoveReadingStateErrors, ThrowOnError> => (options.client ?? client).delete<RemoveReadingStateResponses, RemoveReadingStateErrors, ThrowOnError>({ url: '/api/reading-history/books/{workId}/state', ...options });
+
+export const bulkImportBooks = <ThrowOnError extends boolean = false>(options: Options<BulkImportBooksData, ThrowOnError>): RequestResult<BulkImportBooksResponses, BulkImportBooksErrors, ThrowOnError> => (options.client ?? client).post<BulkImportBooksResponses, BulkImportBooksErrors, ThrowOnError>({
+    url: '/api/reading-history/bulk-import',
     ...options,
     headers: {
         'Content-Type': 'application/json',

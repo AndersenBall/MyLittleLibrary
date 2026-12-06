@@ -1,7 +1,6 @@
 public sealed class BookDetails
 {
     public required LibraryBook Work { get; init; }
-    public required CatalogEdition[] Editions { get; init; }
     public string? CoverUrl { get; init; }
     public int? PageCount { get; init; }
     public EditionFormat? Format { get; init; }
@@ -13,20 +12,21 @@ public sealed class BookDetails
     public DateOnly? StartDate { get; init; }
     public DateOnly? FinishDate { get; init; }
 
-    public static BookDetails From(LibraryBook work, string? coverUrl, int? pageCount, EditionFormat? format,
-        string? isbn, bool inLibrary, ReadingHistoryEntry? history, IReadOnlyList<LibraryEdition> editions) => new()
+    public required CatalogEdition[] Editions { get; init; }
+
+    public static BookDetails From(LibraryBook work, ReadingHistoryEntry entry, IReadOnlyList<LibraryEdition> editions) => new()
     {
         Work = work,
         Editions = editions.Select(edition => edition.ToSuggestion()).ToArray(),
-        CoverUrl = coverUrl,
-        PageCount = pageCount,
-        Format = format,
-        Isbn = isbn,
-        InLibrary = inLibrary,
-        ReadingState = history?.State,
-        Rating = history?.Rating,
-        ReviewComment = history?.ReviewComment,
-        StartDate = history?.StartDate,
-        FinishDate = history?.FinishDate
+        CoverUrl = entry.CoverUrl,
+        PageCount = entry.PageCount,
+        Format = entry.Format,
+        Isbn = entry.Isbn,
+        InLibrary = entry.AddedToLibraryAt is not null,
+        ReadingState = entry.State,
+        Rating = entry.Rating,
+        ReviewComment = entry.ReviewComment,
+        StartDate = entry.StartDate,
+        FinishDate = entry.FinishDate
     };
 }

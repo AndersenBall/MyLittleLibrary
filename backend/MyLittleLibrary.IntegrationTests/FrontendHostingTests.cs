@@ -56,15 +56,15 @@ public sealed class FrontendHostingTests
             using var health = await anonymous.GetAsync("/health", ct);
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
             Assert.Empty(await health.Content.ReadAsByteArrayAsync(ct));
-            foreach (var path in new[] { "/api/library/books", "/api/missing", "/api/missing.json", "/health/missing", "/swagger", "/swagger/v1/swagger.json" })
+            foreach (var path in new[] { "/api/reading-history/books", "/api/missing", "/api/missing.json", "/health/missing", "/swagger", "/swagger/v1/swagger.json" })
             {
                 using var protectedRoute = await anonymous.GetAsync(path, ct);
                 Assert.Equal(HttpStatusCode.Unauthorized, protectedRoute.StatusCode);
             }
 
-            using var shelf = await scenario.Client.GetAsync("/api/library/books", ct);
-            Assert.Equal(HttpStatusCode.OK, shelf.StatusCode);
-            Assert.Equal("[]", await shelf.Content.ReadAsStringAsync(ct));
+            using var books = await scenario.Client.GetAsync("/api/reading-history/books", ct);
+            Assert.Equal(HttpStatusCode.OK, books.StatusCode);
+            Assert.Equal("[]", await books.Content.ReadAsStringAsync(ct));
             using var unknownApi = await scenario.Client.GetAsync("/api/missing", ct);
             Assert.Equal(HttpStatusCode.NotFound, unknownApi.StatusCode);
         }

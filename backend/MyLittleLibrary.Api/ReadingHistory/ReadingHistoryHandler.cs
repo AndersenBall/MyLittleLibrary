@@ -13,17 +13,15 @@ public static class ReadingHistoryHandler
 
         var ownerKey = LibraryAuthentication.OwnerKey(user);
         using var session = store.OpenAsyncSession();
-        var history = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
-        if (history is null) return TypedResults.NotFound();
+        var entry = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(ownerKey, workId), ct);
+        if (entry is null) return TypedResults.NotFound();
         var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
         if (work is null) return TypedResults.NotFound();
-        var shelf = await session.LoadAsync<LibraryEntry>(LibraryEntry.DocumentId(ownerKey, workId), ct);
-        var editions = await LibraryEdition.LoadForWorksAsync(session, [work.WorkId], ct);
-        return TypedResults.Ok(BookDetails.From(work, history.CoverUrl, history.PageCount, history.Format, history.Isbn,
-            shelf is not null, history, editions));
+        var editions = await LibraryEdition.LoadForWorksAsync(session, [workId], ct);
+        return TypedResults.Ok(BookDetails.From(work, entry, editions));
     }
 
-    public static async Task<Ok<IReadOnlyList<ReadGalleryBook>>> GetReadBooks(
+    public static async Task<Ok<IReadOnlyList<BookGalleryEntry>>> ListBooks(
         ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         using var session = store.OpenAsyncSession();
@@ -32,22 +30,22 @@ public static class ReadingHistoryHandler
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
             .Where(entry => entry.OwnerKey == ownerKey)
             .ToListAsync(ct);
-        if (entries.Count == 0) return TypedResults.Ok<IReadOnlyList<ReadGalleryBook>>([]);
+        if (entries.Count == 0) return TypedResults.Ok<IReadOnlyList<BookGalleryEntry>>([]);
 
         var works = await session.LoadAsync<LibraryBook>(entries.Select(entry => LibraryBook.DocumentId(entry.WorkId)).Distinct(), ct);
         var gallery = entries
             .Select(entry => works.GetValueOrDefault(LibraryBook.DocumentId(entry.WorkId)) is { } work
                 ? entry.ToGallery(work)
                 : null)
-            .OfType<ReadGalleryBook>()
+            .OfType<BookGalleryEntry>()
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(book => book.WorkId, StringComparer.Ordinal)
             .ToArray();
-        return TypedResults.Ok<IReadOnlyList<ReadGalleryBook>>(gallery);
+        return TypedResults.Ok<IReadOnlyList<BookGalleryEntry>>(gallery);
     }
 
-    public static async Task<Results<Ok<ReadGalleryBook>, JsonHttpResult<ReadGalleryBook>, ProblemHttpResult>> MarkAsRead(
-        MarkBookAsReadRequest input,
+    public static async Task<Results<Ok<BookGalleryEntry>, Created<BookGalleryEntry>, ProblemHttpResult>> SaveBook(
+        SaveBookRequest input,
         ClaimsPrincipal user,
         IDocumentStore store,
         OpenLibraryClient catalog,
@@ -56,9 +54,11 @@ public static class ReadingHistoryHandler
     {
         if (!input.TryNormalize(out var copy, out var copyError))
             return TypedResults.Problem(detail: copyError, statusCode: 400);
+        if (!input.InLibrary && input.State is null)
+            return TypedResults.Problem(detail: "Add the book to your library or choose a reading state.", statusCode: 400);
 
         var reviewComment = input.ReviewComment?.Trim();
-        var finishDate = FinishDateOnCreate(input.State, input.FinishDate);
+        var finishDate = input.State is { } state ? FinishDateOnCreate(state, input.FinishDate) : input.FinishDate;
         if (ValidateState(input.State, input.Rating, reviewComment, input.StartDate, finishDate) is { } error)
             return TypedResults.Problem(detail: error, statusCode: 400);
 
@@ -66,40 +66,49 @@ public static class ReadingHistoryHandler
         if (workId is null || !LibraryBook.IsValidWorkId(workId))
             return TypedResults.Problem(detail: "A valid Open Library work ID is required.", statusCode: 400);
 
-        var ownerKey = LibraryAuthentication.OwnerKey(user);
+        var entry = new ReadingHistoryEntry
+        {
+            OwnerKey = LibraryAuthentication.OwnerKey(user),
+            WorkId = workId,
+            AddedToLibraryAt = input.InLibrary ? DateTimeOffset.UtcNow : null
+        };
+        entry.SetCopy(copy);
+        entry.SetReading(input.State, input.Rating, string.IsNullOrEmpty(reviewComment) ? null : reviewComment,
+            input.StartDate, finishDate);
         try
         {
-            var saved = await BookStore.SaveAsync(workId, input.EditionId, ownerKey, store, catalog, logger, null,
-                () =>
-                {
-                    var entry = new ReadingHistoryEntry
-                    {
-                        OwnerKey = ownerKey,
-                        WorkId = workId,
-                        State = input.State,
-                        Rating = input.Rating,
-                        ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment,
-                        StartDate = input.StartDate,
-                        FinishDate = finishDate
-                    };
-                    entry.SetCopy(copy);
-                    return entry;
-                }, ct);
-            var result = saved.History!.ToGallery(saved.Work);
-            if (saved.HistoryCreated) return TypedResults.Json(result, statusCode: StatusCodes.Status201Created);
-            return TypedResults.Ok(result);
+            var saved = await BookStore.SaveAsync(entry, input.EditionId, store, catalog, logger, ct);
+            var result = saved.Entry.ToGallery(saved.Work);
+            return saved.Created ? TypedResults.Created($"/api/reading-history/books/{workId}", result) : TypedResults.Ok(result);
         }
         catch (BookWriteException ex) { return ex.ToProblem(); }
     }
 
-    public static async Task<Results<NoContent, NotFound>> RemoveReadBook(
-        string workId, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    public static Task<Results<NoContent, NotFound, ProblemHttpResult>> RemoveFromLibrary(
+        string workId, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        RemoveMembership(workId, fromLibrary: true, user, store, ct);
+
+    public static Task<Results<NoContent, NotFound, ProblemHttpResult>> RemoveReadingState(
+        string workId, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        RemoveMembership(workId, fromLibrary: false, user, store, ct);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> RemoveMembership(
+        string workId, bool fromLibrary, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (!LibraryBook.IsValidWorkId(workId)) return TypedResults.NotFound();
 
         using var session = store.OpenAsyncSession();
-        session.Delete(ReadingHistoryEntry.DocumentId(LibraryAuthentication.OwnerKey(user), workId));
-        await session.SaveChangesAsync(ct);
+        session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
+        var entry = await session.LoadAsync<ReadingHistoryEntry>(
+            ReadingHistoryEntry.DocumentId(LibraryAuthentication.OwnerKey(user), workId), ct);
+        if (entry is null) return TypedResults.NoContent();
+
+        if (fromLibrary) entry.AddedToLibraryAt = null;
+        else entry.SetReading(null);
+        if (entry.AddedToLibraryAt is null && entry.State is null) session.Delete(entry);
+
+        try { await session.SaveChangesAsync(ct); }
+        catch (ConcurrencyException) { return EntryChanged(); }
         return TypedResults.NoContent();
     }
 
@@ -111,7 +120,7 @@ public static class ReadingHistoryHandler
         string workId, UpdateBookReadingStateRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
         UpdateEntry(workId, input, input.State, user, store, ct);
 
-    public static async Task<Results<Ok<ReadGalleryBook>, NotFound, ProblemHttpResult>> UpdateCopy(
+    public static async Task<Results<Ok<BookGalleryEntry>, NotFound, ProblemHttpResult>> UpdateCopy(
         string workId, CopyDetails input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (!LibraryBook.IsValidWorkId(workId)) return TypedResults.NotFound();
@@ -128,10 +137,7 @@ public static class ReadingHistoryHandler
 
         entry.SetCopy(copy);
         try { await session.SaveChangesAsync(ct); }
-        catch (ConcurrencyException)
-        {
-            return TypedResults.Problem(detail: "This reading history entry changed. Reopen the book to see the latest details.", statusCode: 409);
-        }
+        catch (ConcurrencyException) { return EntryChanged(); }
         return TypedResults.Ok(entry.ToGallery(work));
     }
 
@@ -150,31 +156,31 @@ public static class ReadingHistoryHandler
         session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
         var entry = await session.LoadAsync<ReadingHistoryEntry>(
             ReadingHistoryEntry.DocumentId(LibraryAuthentication.OwnerKey(user), workId), ct);
-        if (entry is null) return TypedResults.NotFound();
-        if (state is null && !AllowsReview(entry.State))
+        if (entry?.State is not { } currentState) return TypedResults.NotFound();
+        if (state is null && !AllowsReview(currentState))
             return TypedResults.Problem(detail: "Only Read and Did Not Finish entries can be reviewed.", statusCode: 400);
 
-        entry.State = state ?? entry.State;
-        entry.Rating = input.Rating;
-        entry.ReviewComment = string.IsNullOrEmpty(reviewComment) ? null : reviewComment;
-        entry.StartDate = input.StartDate;
-        entry.FinishDate = input.FinishDate;
+        entry.SetReading(state ?? currentState, input.Rating,
+            string.IsNullOrEmpty(reviewComment) ? null : reviewComment, input.StartDate, input.FinishDate);
         try { await session.SaveChangesAsync(ct); }
-        catch (ConcurrencyException)
-        {
-            return TypedResults.Problem(detail: "This reading history entry changed. Reopen the book to see the latest details.", statusCode: 409);
-        }
+        catch (ConcurrencyException) { return EntryChanged(); }
         return TypedResults.NoContent();
     }
 
-    private static bool AllowsReview(ReadingState state) => state is ReadingState.Read or ReadingState.DidNotFinish;
+    private static ProblemHttpResult EntryChanged() =>
+        TypedResults.Problem(detail: "This book changed. Reopen it to see the latest details.", statusCode: 409);
+
+    private static bool AllowsReview(ReadingState? state) => state is ReadingState.Read or ReadingState.DidNotFinish;
 
     internal static DateOnly? FinishDateOnCreate(ReadingState state, DateOnly? finishDate) =>
         finishDate ?? (AllowsReview(state) ? DateOnly.FromDateTime(DateTime.UtcNow) : null);
 
-    internal static string? ValidateState(ReadingState state, decimal? rating, string? reviewComment,
+    internal static string? ValidateState(ReadingState? state, decimal? rating, string? reviewComment,
         DateOnly? startDate, DateOnly? finishDate)
     {
+        if (state is null)
+            return rating is not null || !string.IsNullOrEmpty(reviewComment) || startDate is not null || finishDate is not null
+                ? "Choose a reading state before recording dates, a rating, or a review." : null;
         if (!AllowsReview(state) && (rating is not null || !string.IsNullOrEmpty(reviewComment) || finishDate is not null))
             return "Only Read and Did Not Finish entries can have a rating, review, or finish date.";
         if (state == ReadingState.ToBeRead && startDate is not null)

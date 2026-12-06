@@ -7,12 +7,16 @@ internal sealed class NullableEnumSchemaFilter : ISchemaFilter
     {
         if (schema is not OpenApiSchema { Properties: { } properties }) return;
         var type = context.Type;
-        if (type == typeof(BookDetails) || type == typeof(CatalogWork) || type == typeof(CatalogEditionPage))
+        if (type == typeof(BookDetails) || type == typeof(BookGalleryEntry) || type == typeof(CatalogWork) || type == typeof(CatalogEditionPage))
         {
             MakeNullable("readingState");
             schema.Required?.Add("readingState");
         }
-        if (type == typeof(BookDetails) || type == typeof(GalleryBook) || type == typeof(ReadGalleryBook) ||
+        if (type == typeof(SaveBookRequest))
+            MakeNullable("state");
+        if (type == typeof(BookGalleryEntry))
+            schema.Required?.Add("addedToLibraryAt");
+        if (type == typeof(BookDetails) || type == typeof(BookGalleryEntry) ||
             type == typeof(BulkImportRow) || typeof(CopyDetails).IsAssignableFrom(type) || type == typeof(CatalogEdition))
             MakeNullable("format");
 

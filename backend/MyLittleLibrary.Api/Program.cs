@@ -48,62 +48,33 @@ catalog.MapGet("/works/{workId}/editions", CatalogHandler.GetCatalogEditions)
     .ProducesProblem(StatusCodes.Status404NotFound)
     .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-var library = api.MapGroup("/library").WithTags("Library");
-library.MapGet("/books", LibraryHandler.GetBooks)
-    .WithName("getLibraryBooks");
-library.MapGet("/books/{workId}", LibraryHandler.GetBookDetails)
-    .WithName("getLibraryBookDetails")
-    .Produces<BookDetails>()
-    .Produces(StatusCodes.Status404NotFound);
-library.MapPost("/books", LibraryHandler.AddBook)
-    .WithName("addLibraryBook")
-    .Produces<GalleryBook>(StatusCodes.Status201Created)
-    .Produces<GalleryBook>(StatusCodes.Status200OK)
-    .ProducesProblem(StatusCodes.Status400BadRequest)
-    .ProducesProblem(StatusCodes.Status404NotFound)
-    .ProducesProblem(StatusCodes.Status409Conflict)
-    .Produces(StatusCodes.Status415UnsupportedMediaType)
-    .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-library.MapPut("/books/{workId}/copy", LibraryHandler.UpdateCopy)
-    .WithName("updateLibraryBookCopy")
-    .Produces<GalleryBook>()
-    .ProducesProblem(StatusCodes.Status400BadRequest)
-    .ProducesProblem(StatusCodes.Status404NotFound)
-    .ProducesProblem(StatusCodes.Status409Conflict)
-    .Produces(StatusCodes.Status415UnsupportedMediaType);
-library.MapPost("/bulk-import", BulkImportHandler.Import)
-    .WithName("bulkImportLibraryBooks")
-    .Produces<BulkImportResponse>()
-    .Produces(StatusCodes.Status400BadRequest)
-    .Produces(StatusCodes.Status415UnsupportedMediaType);
-library.MapDelete("/books/{workId}", LibraryHandler.RemoveBook)
-    .WithName("removeLibraryBook");
-
 var readingHistory = api.MapGroup("/reading-history").WithTags("Reading History");
-readingHistory.MapGet("/books", ReadingHistoryHandler.GetReadBooks)
-    .WithName("getReadBooks");
+readingHistory.MapGet("/books", ReadingHistoryHandler.ListBooks)
+    .WithName("listBooks");
 readingHistory.MapGet("/books/{workId}", ReadingHistoryHandler.GetBookDetails)
-    .WithName("getReadBookDetails")
-    .Produces<BookDetails>()
-    .Produces(StatusCodes.Status404NotFound);
-readingHistory.MapPost("/books", ReadingHistoryHandler.MarkAsRead)
-    .WithName("markBookAsRead")
-    .Produces<ReadGalleryBook>(StatusCodes.Status201Created)
-    .Produces<ReadGalleryBook>(StatusCodes.Status200OK)
+    .WithName("getBookDetails");
+readingHistory.MapPost("/books", ReadingHistoryHandler.SaveBook)
+    .WithName("saveBook")
     .ProducesProblem(StatusCodes.Status400BadRequest)
     .ProducesProblem(StatusCodes.Status404NotFound)
     .ProducesProblem(StatusCodes.Status409Conflict)
     .Produces(StatusCodes.Status415UnsupportedMediaType)
     .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 readingHistory.MapPut("/books/{workId}/copy", ReadingHistoryHandler.UpdateCopy)
-    .WithName("updateReadBookCopy")
-    .Produces<ReadGalleryBook>()
+    .WithName("updateBookCopy")
     .ProducesProblem(StatusCodes.Status400BadRequest)
-    .ProducesProblem(StatusCodes.Status404NotFound)
     .ProducesProblem(StatusCodes.Status409Conflict)
     .Produces(StatusCodes.Status415UnsupportedMediaType);
-readingHistory.MapDelete("/books/{workId}", ReadingHistoryHandler.RemoveReadBook)
-    .WithName("removeReadBook");
+readingHistory.MapDelete("/books/{workId}/library", ReadingHistoryHandler.RemoveFromLibrary)
+    .WithName("removeFromLibrary")
+    .ProducesProblem(StatusCodes.Status409Conflict);
+readingHistory.MapDelete("/books/{workId}/state", ReadingHistoryHandler.RemoveReadingState)
+    .WithName("removeReadingState")
+    .ProducesProblem(StatusCodes.Status409Conflict);
+readingHistory.MapPost("/bulk-import", BulkImportHandler.Import)
+    .WithName("bulkImportBooks")
+    .Produces(StatusCodes.Status400BadRequest)
+    .Produces(StatusCodes.Status415UnsupportedMediaType);
 readingHistory.MapPut("/books/{workId}", ReadingHistoryHandler.UpdateReadingState)
     .WithName("updateBookReadingState")
     .ProducesProblem(StatusCodes.Status400BadRequest)
