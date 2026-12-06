@@ -77,7 +77,7 @@ public static class ReadingHistoryHandler
             input.StartDate, finishDate);
         try
         {
-            var saved = await BookStore.SaveAsync(entry, input.EditionId, store, catalog, logger, ct);
+            var saved = await SaveBookService.SaveAsync(entry, input.EditionId, store, catalog, logger, ct);
             var result = saved.Entry.ToGallery(saved.Work);
             return saved.Created ? TypedResults.Created($"/api/reading-history/books/{workId}", result) : TypedResults.Ok(result);
         }
