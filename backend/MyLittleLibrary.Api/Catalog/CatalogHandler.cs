@@ -16,7 +16,12 @@ public static class CatalogHandler
         try
         {
             works = isbn is not null ? await CatalogLookup.FindByIsbnAsync(isbn, store, ct) : [];
-            if (works.Length == 0) works = await catalog.SearchAsync(query, isbn, ct);
+            if (works.Length == 0)
+            {
+                var hits = await catalog.SearchAsync(query, isbn, ct);
+                works = hits.Select(hit => new CatalogSearchHit(hit.Work.WorkId, hit.Work.Title, hit.Work.Authors,
+                    hit.Work.FirstPublicationYear, hit.Editions.Select(CatalogEdition.From).ToArray())).ToArray();
+            }
         }
         catch (CatalogUnavailableException ex)
         {
@@ -47,7 +52,7 @@ public static class CatalogHandler
         if (!LibraryBook.IsValidWorkId(workId))
             return TypedResults.Problem("A valid Open Library work ID is required.", statusCode: 400);
 
-        (CatalogEdition[] Editions, int? NextOffset)? page;
+        (OpenLibraryEdition[] Editions, int? NextOffset)? page;
         try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, ct); }
         catch (CatalogUnavailableException ex)
         {
@@ -56,7 +61,7 @@ public static class CatalogHandler
         if (page is not { } found) return TypedResults.Problem("Open Library could not find this work.", statusCode: 404);
         var states = await ReadingHistoryEntry.LoadWorkStatesAsync([workId], LibraryAuthentication.OwnerKey(user), store, ct);
         var state = states[workId];
-        return TypedResults.Ok(new CatalogEditionPage(found.Editions, found.NextOffset)
+        return TypedResults.Ok(new CatalogEditionPage(found.Editions.Select(CatalogEdition.From).ToArray(), found.NextOffset)
         {
             InLibrary = state.InLibrary,
             ReadingState = state.State

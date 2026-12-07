@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -146,6 +147,7 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
     private readonly ConcurrentQueue<string> pendingQueries = new(expectedQueries);
     public ConcurrentQueue<Uri> Requests { get; } = new();
     public string[][] EditionPages { get; set; } = [["OL100001M", "OL100002M"]];
+    public string? SearchPhysicalFormat { get; set; } = "Digital Audiobook";
     public int? FailEditionOffset { get; set; }
     public bool FailSearches { get; set; }
     public bool IncludeGenres { get; set; }
@@ -261,13 +263,14 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
         Assert.EndsWith(" language:eng", search, StringComparison.Ordinal);
         Assert.Equal(expected, search[..^" language:eng".Length]);
         if (FailSearches) throw new HttpRequestException("Simulated Open Library outage.");
-        return Json("""
+        var format = SearchPhysicalFormat is null ? "" : $", \"format\": [{JsonSerializer.Serialize(SearchPhysicalFormat)}]";
+        return Json($$"""
         { "docs": [{
           "key": "/works/OL10000W", "title": "The Hobbit", "author_name": ["J. R. R. Tolkien"],
           "first_publish_year": 1937,
           "editions": { "docs": [
             { "key": "/books/OL100001M", "title": "The Hobbit", "language": ["eng"], "isbn": ["054792822X", "9780547928227"],
-              "publisher": ["Mariner Books"], "publish_date": ["2012"], "cover_i": 1234, "format": ["Digital Audiobook"] },
+              "publisher": ["Mariner Books"], "publish_date": ["2012"], "cover_i": 1234{{format}} },
             { "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "language": ["/languages/eng"], "format": ["Ebook"] },
             { "key": "/books/OL100004M", "title": "The Hobbit (French)", "language": ["fre"] }
           ] }

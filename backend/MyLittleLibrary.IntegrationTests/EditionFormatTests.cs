@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit;
 
@@ -23,26 +24,15 @@ public sealed class EditionFormatTests
     [InlineData(null, null)]
     public async Task SearchProjectsOpenLibraryEditionFormat(string? physicalFormat, EditionFormat? expected)
     {
-        using var http = new HttpClient(new SearchResponse(physicalFormat)) { BaseAddress = new Uri("https://openlibrary.org/") };
-        var catalog = new OpenLibraryClient(http, new CatalogRateLimit(hasContact: false));
-        var works = await catalog.SearchAsync("book", canonicalIsbn: null, TestContext.Current.CancellationToken);
-        Assert.Equal(expected, Assert.Single(Assert.Single(works).Editions).Format);
-    }
+        await using var api = new ApiScenario("book");
+        api.Catalog.SearchPhysicalFormat = physicalFormat;
 
-    private sealed class SearchResponse(string? physicalFormat) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Assert.Equal("/search.json", request.RequestUri?.AbsolutePath);
-            var format = physicalFormat is null ? "" : $", \"format\": [{JsonSerializer.Serialize(physicalFormat)}]";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent($$"""
-                    { "docs": [{ "key": "/works/OL1W", "title": "Book", "editions": { "docs": [
-                      { "key": "/books/OL1M", "language": ["eng"]{{format}} }
-                    ] } }] }
-                    """)
-            });
-        }
+        using var response = await api.Client.GetAsync("/api/catalog/search?q=book", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var works = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        var work = Assert.Single(works.EnumerateArray(), work => work.GetProperty("workId").GetString() == "OL10000W");
+        var edition = Assert.Single(work.GetProperty("editions").EnumerateArray(), edition => edition.GetProperty("editionId").GetString() == "OL100001M");
+        var format = edition.GetProperty("format");
+        Assert.Equal(expected?.ToString(), format.ValueKind == JsonValueKind.Null ? null : format.GetString());
     }
 }
