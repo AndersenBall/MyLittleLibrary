@@ -37,11 +37,11 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     return request;
   });
   return {
-    async searchCatalog(q: string, signal?: AbortSignal, onStatus?: StatusObserver) {
-      return (await search({ client, query: { q }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
+    async searchCatalog(query: string | { title: string; author: string }, signal?: AbortSignal, onStatus?: StatusObserver, englishOnly?: boolean) {
+      return (await search({ client, query: { ...(typeof query === 'string' ? { q: query } : query), englishOnly }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async getCatalogEditions(workId: string, offset: number, signal: AbortSignal, onStatus?: StatusObserver) {
-      return (await editions({ client, path: { workId }, query: { offset }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
+    async getCatalogEditions(workId: string, offset: number, signal: AbortSignal, onStatus?: StatusObserver, englishOnly?: boolean) {
+      return (await editions({ client, path: { workId }, query: { offset, englishOnly }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
     async listBooks({ minRating, ...query }: GalleryQuery, signal: AbortSignal) {
       return (await listBooks({ client, query: { ...query, minRating: minRating?.toString() }, signal, throwOnError: true })).data;

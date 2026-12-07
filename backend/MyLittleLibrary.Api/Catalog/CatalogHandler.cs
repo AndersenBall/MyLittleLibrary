@@ -6,20 +6,26 @@ using Raven.Client.Documents.Session;
 public static class CatalogHandler
 {
     public static async Task<Results<Ok<CatalogWork[]>, ValidationProblem, ProblemHttpResult>> SearchCatalog(
-        string? q, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
+        string? q, string? title, string? author, bool? englishOnly, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
     {
         var query = q?.Trim();
-        if (string.IsNullOrEmpty(query) || query.Length > 200)
+        title = title?.Trim();
+        author = author?.Trim();
+        var structured = title is not null || author is not null;
+        if (structured && (q is not null || string.IsNullOrEmpty(title) || title.Length > 200 || string.IsNullOrEmpty(author) || author.Length > 200))
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["Enter both a title and author (up to 200 characters each), without a free-text query."] });
+        if (!structured && (string.IsNullOrEmpty(query) || query.Length > 200))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Enter a title, author, or ISBN (up to 200 characters)."] });
 
         CatalogSearchHit[] works;
-        var isbn = Isbn.Normalize(query);
+        var isbn = structured ? null : Isbn.Normalize(query);
         try
         {
             works = isbn is not null ? await FindByIsbnAsync(isbn, store, ct) : [];
             if (works.Length == 0)
             {
-                var hits = await catalog.SearchAsync(query, isbn, ct);
+                var hits = structured ? await catalog.SearchByTitleAuthorAsync(title!, author!, englishOnly ?? true, ct)
+                    : await catalog.SearchAsync(query!, isbn, englishOnly ?? true, ct);
                 works = hits.Select(hit => new CatalogSearchHit(hit.Work.WorkId, hit.Work.Title, hit.Work.Authors,
                     hit.Work.FirstPublicationYear, hit.Editions.Select(CatalogEdition.From).ToArray())).ToArray();
             }
@@ -30,7 +36,7 @@ public static class CatalogHandler
         }
 
         if (works.Length == 0) return TypedResults.Ok(Array.Empty<CatalogWork>());
-        if (isbn is null) works = await UseStoredEditionsAsync(works, store, ct);
+        if (!structured && isbn is null) works = await UseStoredEditionsAsync(works, store, ct);
 
         var states = await ReadingHistoryEntry.LoadWorkStatesAsync(works.Select(work => work.WorkId),
             LibraryAuthentication.OwnerKey(user), store, ct);
@@ -47,14 +53,14 @@ public static class CatalogHandler
     }
 
     public static async Task<Results<Ok<CatalogEditionPage>, ProblemHttpResult>> GetCatalogEditions(
-        string workId, int? offset, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
+        string workId, int? offset, bool? englishOnly, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
     {
         if (offset < 0) return TypedResults.Problem("The edition offset must not be negative.", statusCode: 400);
         if (!LibraryBook.IsValidWorkId(workId))
             return TypedResults.Problem("A valid Open Library work ID is required.", statusCode: 400);
 
         (OpenLibraryEdition[] Editions, int? NextOffset)? page;
-        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, ct); }
+        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, englishOnly ?? true, ct); }
         catch (CatalogUnavailableException ex)
         {
             return TypedResults.Problem(title: ex.Message, statusCode: 503);

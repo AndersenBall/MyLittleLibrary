@@ -28,7 +28,7 @@ type SuggestedFields = Pick<BulkImportRow, 'coverUrl' | 'pageCount' | 'format'>;
 type PreparedRow =
   | { kind: 'eligible'; canonical: string | null; lookupIsbn: string | null; isOwned: boolean; reading: ReadingHistoryInput }
   | { kind: 'invalid'; status: 'needsLookup' | 'failed'; message: string };
-type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields };
+type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields; titleAuthorMatch?: true };
 type WorkResolution = { kind: 'resolved'; work: ResolvedWork } | { kind: 'unresolved'; reason: string };
 
 export type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
@@ -147,18 +147,23 @@ function storyGraphFormat(value: string): BulkImportRow['format'] {
 
 function parseDates(value: string) {
   if (!value.trim()) return { startDate: null, finishDate: null, dateError: false };
-  const parts = value.trim().split('-').map(part => part.trim());
-  const dates = parts.map(part => {
-    const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(part);
-    if (!match) return null;
-    const [, year, month, day] = match;
-    const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
-    const iso = `${year}-${month}-${day}`;
-    return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+  const reads = value.split(',').map(read => {
+    const parts = read.trim().split('-').map(part => part.trim());
+    const dates = parts.map(part => {
+      const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(part);
+      if (!match) return null;
+      const [, year, month, day] = match;
+      const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
+      const iso = `${year}-${month}-${day}`;
+      return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+    });
+    if (parts.length > 2 || !dates[0] || (parts.length === 2 && parts[1] && !dates[1]) ||
+      (dates[1] && dates[0] > dates[1])) return null;
+    return parts.length === 1 ? { startDate: null, finishDate: dates[0] } : { startDate: dates[0], finishDate: dates[1] };
   });
-  if (dates.length > 2 || dates.some(date => !date) || (dates.length === 2 && dates[0]! > dates[1]!))
-    return { startDate: null, finishDate: null, dateError: true };
-  return { startDate: dates.length === 2 ? dates[0] : null, finishDate: dates.at(-1)!, dateError: false };
+  if (reads.some(read => !read)) return { startDate: null, finishDate: null, dateError: true };
+  // StoryGraph lists the most recent read first; one history entry stores that read.
+  return { ...reads[0]!, dateError: false };
 }
 
 export function parseStoryGraph(text: string): StoryGraphRow[] {
@@ -242,9 +247,11 @@ function copyFields(row: StoryGraphRow): SuggestedFields & Pick<BulkImportRow, '
 }
 
 function bulkRow(row: StoryGraphRow, prepared: Extract<PreparedRow, { kind: 'eligible' }>, match?: ResolvedWork): BulkImportRow {
+  const copy = copyFields(row);
+  if (match?.titleAuthorMatch) delete copy.coverUrl;
   return {
     ...match?.suggestions,
-    ...copyFields(row),
+    ...copy,
     isbn: prepared.lookupIsbn,
     ...(match ? { workId: match.workId } : {}),
     ...(match?.editionId ? { editionId: match.editionId } : {}),
@@ -270,7 +277,7 @@ function consistent<T>(values: Array<T | null | undefined>): T | undefined {
 
 function fieldsFromEditions(editions: CatalogEdition[]): SuggestedFields {
   const fields: SuggestedFields = {};
-  const coverUrl = consistent(editions.map(edition => edition.coverUrl));
+  const coverUrl = firstEditionCover(editions);
   const pageCount = consistent(editions.map(edition => edition.pageCount));
   const format = consistent(editions.map(edition => edition.format));
   if (coverUrl) fields.coverUrl = coverUrl;
@@ -282,6 +289,25 @@ function fieldsFromEditions(editions: CatalogEdition[]): SuggestedFields {
 function normalizeText(value: string) {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
+
+function withoutLeadingArticle(title: string) {
+  return title.replace(/^(?:the|an?)\s+(?=\S)/i, '');
+}
+
+function arabicPartNumber(title: string) {
+  return title.replace(/\b(part|volume|book|chapter)\s+(viii|vii|iii|vi|iv|ii|ix|v|x|i)\b/gi,
+    (_match, label: string, roman: string) => `${label} ${['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'].indexOf(roman.toLowerCase()) + 1}`);
+}
+
+function importTitleKey(title: string) {
+  return withoutLeadingArticle(arabicPartNumber(normalizeText(title)));
+}
+
+function firstEditionCover(editions: CatalogEdition[]) {
+  return editions.map(edition => edition.coverUrl?.trim())
+    .find(url => url && /^https:\/\//i.test(url) && URL.canParse(url));
+}
+
 
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
@@ -295,19 +321,26 @@ function exactIsbnMatches(works: CatalogWork[], canonical: string) {
     .map(edition => ({ work, edition })));
 }
 
-async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest): Promise<ResolvedWork | null> {
-  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status),
+async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<ResolvedWork | null> {
+  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status, false),
     data => `Works returned: ${data.length}.`);
+  searched.push(...works);
   const matches = exactIsbnMatches(works, canonical);
+  let browsedCover: string | undefined;
+
   if (!matches.length) {
     // The search projection can be incomplete. Browse in result order until a work has an exact match.
     for (const work of works) {
       let offset = 0;
+      browsedCover = undefined;
+
       do {
         signal.throwIfAborted();
         const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
-          status => api.getCatalogEditions(work.workId, offset, signal, status),
+          status => api.getCatalogEditions(work.workId, offset, signal, status, false),
           data => `Editions returned: ${data.editions.length}.`);
+        browsedCover ??= firstEditionCover(page.editions);
+
         matches.push(...page.editions
           .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
           .map(edition => ({ work, edition })));
@@ -322,31 +355,75 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
   const workId = first.work.workId;
   const editions = matches.filter(match => match.work.workId === workId).map(match => match.edition);
   const editionIds = [...new Set(editions.map(edition => edition.editionId))];
-  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
+  const suggestions = fieldsFromEditions(editions);
+  const coverUrl = firstEditionCover(first.work.editions ?? []) ?? browsedCover;
+  if (coverUrl) suggestions.coverUrl ??= coverUrl;
+  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions };
 }
 
-async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<WorkResolution> {
+  const unresolved = (reason: string): WorkResolution => {
+    const works = [...new Map(searched.map(work => [work.workId, work])).values()];
+    const candidates = works.map(work => `“${work.title || '(missing title)'}” by ${work.authors.join(', ') || '(missing authors)'}`).join('; ');
+    return { kind: 'unresolved', reason: `${reason} CSV: “${row.title || '(missing title)'}” by ${row.authors.join(', ') || '(missing authors)'}. Candidates: ${candidates || 'none returned'}.` };
+  };
   if (!row.title.trim() || !row.authors.length) {
-    return { kind: 'unresolved', reason: 'A title and author are required when no work matches the ISBN.' };
+    return unresolved('A title and author are required when no work matches the ISBN.');
   }
-  const works = await track('Catalog title/author search', status => api.searchCatalog(row.title.trim(), signal, status),
-    data => `Works returned: ${data.length}.`);
-  const title = normalizeText(row.title);
-  const candidates = works.filter(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
-  const byWork = new Map(candidates.map(work => [work.workId, work]));
-  if (byWork.size === 0) return { kind: 'unresolved', reason: `No catalog work matched the exact title and author for “${row.title}”.` };
-  if (byWork.size !== 1) return { kind: 'unresolved', reason: 'More than one catalog work matched the exact title and author.' };
-  const work = byWork.values().next().value as CatalogWork;
-  return { kind: 'resolved', work: { workId: work.workId, suggestions: fieldsFromEditions(work.editions ?? []) } };
+  const fullTitle = row.title.trim();
+  const title = importTitleKey(fullTitle);
+  const colon = fullTitle.indexOf(':');
+  const subtitle = colon < 0 ? '' : normalizeText(fullTitle.slice(colon + 1));
+  const numberedSubtitle = /(?:^|\b(?:part|volume|vol|book|chapter|episode|season) )(?:(?:\d+|[ivxlcdm]+)\b)|^(?:part|volume|vol|book|chapter|episode|season)\b/;
+  const mainTitle = subtitle && !numberedSubtitle.test(subtitle)
+    ? fullTitle.slice(0, colon).trim() : '';
+  const mainKey = importTitleKey(mainTitle);
+  const author = row.authors[0].replace(/\b(\p{L}\.)(?=\p{L})/gu, '$1 ');
+  const matchesTitle = (candidate: string) => {
+    const key = importTitleKey(candidate);
+    return key === title || (mainKey !== '' && key === mainKey);
+  };
+  async function search(titleQuery: string, englishOnly: boolean) {
+    const operation = englishOnly && titleQuery === fullTitle ? 'Catalog title/author search'
+      : `Catalog title/author retry (${titleQuery}${englishOnly ? '' : ', all languages'})`;
+    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author }, signal, status, englishOnly),
+      data => `Works returned: ${data.length}.`);
+    searched.push(...works);
+    for (const work of works) {
+      if (!compatibleAuthor(row.authors, work.authors)) continue;
+      if (matchesTitle(work.title)) return { work, edition: undefined };
+      const edition = work.editions?.find(edition => matchesTitle(edition.title));
+      if (edition) return { work, edition };
+    }
+  }
+  const queries = new Set([fullTitle, withoutLeadingArticle(fullTitle), arabicPartNumber(fullTitle),
+    arabicPartNumber(withoutLeadingArticle(fullTitle)), mainTitle, withoutLeadingArticle(mainTitle)]);
+  let match;
+  for (const englishOnly of [true, false]) {
+    for (const query of queries) {
+      if (!query) continue;
+      match = await search(query, englishOnly);
+      if (match) break;
+    }
+    if (match) break;
+  }
+  if (!match) return unresolved('No catalog work matched the exact title and author.');
+  const { work, edition } = match;
+  const editions = edition ? [edition] : work.editions ?? [];
+  const suggestions = fieldsFromEditions(editions);
+  const coverUrl = firstEditionCover(work.editions ?? []);
+  if (coverUrl) suggestions.coverUrl ??= coverUrl;
+  return { kind: 'resolved', work: { workId: work.workId, editionId: edition?.editionId, suggestions, titleAuthorMatch: true } };
 }
 
 async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,
   signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+  const searched: CatalogWork[] = [];
   if (canonical) {
-    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track);
+    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track, searched);
     if (isbnMatch) return { kind: 'resolved', work: isbnMatch };
   }
-  return findByTitleAuthor(api, row, signal, track);
+  return findByTitleAuthor(api, row, signal, track, searched);
 }
 
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal,
@@ -396,11 +473,13 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   }
   const bulkByRow = new Map(eligible.map(({ index }, resultIndex) => [index, bulk.results[resultIndex]]));
 
-  // Store every result by its input row. This lets progress advance immediately while final callbacks remain ordered.
+  // Publish completed rows immediately while retaining input order for the return value.
   for (const [index, row] of rows.entries()) {
     const entry = prepared[index];
     if (entry.kind === 'invalid') {
-      resultsByIndex.set(index, { title: row.title, isbn: row.isbn, responses: [], status: entry.status, message: entry.message });
+      const result: ImportResult = { title: row.title, isbn: row.isbn, responses: [], status: entry.status, message: entry.message };
+      resultsByIndex.set(index, result);
+      onResult(result);
       continue;
     }
     const local = bulkByRow.get(index);
@@ -408,13 +487,15 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (local.status === 'needsLookup') continue;
     const responses: ImportResponse[] = [{ operation: 'Bulk import row', message: local.message || (isKnownStatus(local.status) ? importStatusLabels[local.status] : 'The bulk import returned an unknown result.'), failed: local.status === 'failed' || !isKnownStatus(local.status) }];
     const status = isKnownStatus(local.status) ? local.status : 'failed';
-    resultsByIndex.set(index, {
+    const result: ImportResult = {
       title: row.title,
       isbn: row.isbn,
       responses,
       status,
       ...(status === 'failed' && !local.message && !isKnownStatus(local.status) ? { message: 'The bulk import returned an unknown result.' } : {}),
-    });
+    };
+    resultsByIndex.set(index, result);
+    onResult(result);
   }
   completed = resultsByIndex.size;
   notify(undefined, undefined, batchResponses);
@@ -472,6 +553,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     }
     resultsByIndex.set(index, result);
     completed++;
+    onResult(result);
     notify(book, undefined, responses);
   }
 
@@ -480,6 +562,5 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (!result) throw new Error(`The import did not produce a result for row ${index + 1}.`);
     return result;
   });
-  for (const result of ordered) onResult(result);
   return ordered;
 }

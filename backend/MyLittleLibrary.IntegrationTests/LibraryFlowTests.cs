@@ -60,6 +60,46 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task StructuredSearchFindsWellnessWithoutWritingCatalogData()
+    {
+        await using var api = new ApiScenario("title:\"Wellness\" author:\"Nathan Hill\"");
+        var results = await GetJsonAsync(api.Client, "/api/catalog/search?title=Wellness&author=Nathan%20Hill");
+        var work = Assert.Single(results.EnumerateArray());
+        Assert.Equal("OL34275257W", work.GetProperty("workId").GetString());
+        Assert.Equal("Nathan Hill", work.GetProperty("authors")[0].GetString());
+        Assert.Single(api.Catalog.Requests);
+        Assert.Equal(0, await DocumentCountAsync(api));
+    }
+
+    [Fact]
+    public async Task ImportIsbnSearchRetainsExactEditionWithoutLanguageMetadata()
+    {
+        await using var api = new ApiScenario("isbn:9781907545122");
+        var results = await GetJsonAsync(api.Client, "/api/catalog/search?q=9781907545122&englishOnly=false");
+        var work = Assert.Single(results.EnumerateArray());
+        Assert.Equal("OL82548W", work.GetProperty("workId").GetString());
+        var edition = Assert.Single(work.GetProperty("editions").EnumerateArray());
+        Assert.Equal("OL27676155M", edition.GetProperty("editionId").GetString());
+        Assert.Equal("9781907545122", edition.GetProperty("isbn13")[0].GetString());
+        Assert.Single(api.Catalog.Requests);
+    }
+
+    [Fact]
+    public async Task StructuredSearchMakesOneProviderRequestWithTheRequestedLanguageFilter()
+    {
+        const string query = "title:\"Sin Bin\" author:\"Chelsea Curto\"";
+        const string path = "/api/catalog/search?title=Sin%20Bin&author=Chelsea%20Curto";
+        await using var api = new ApiScenario(query + " language:eng", query + " language:eng", query);
+        Assert.Empty((await GetJsonAsync(api.Client, path)).EnumerateArray());
+        Assert.Single(api.Catalog.Requests);
+        Assert.Empty((await GetJsonAsync(api.Client, path + "&englishOnly=true")).EnumerateArray());
+        Assert.Equal(2, api.Catalog.Requests.Count);
+        var work = Assert.Single((await GetJsonAsync(api.Client, path + "&englishOnly=false")).EnumerateArray());
+        Assert.Equal("OL44656847W", work.GetProperty("workId").GetString());
+        Assert.Equal(3, api.Catalog.Requests.Count);
+    }
+
+    [Fact]
     public async Task StoredWorkWithoutEditionsDoesNotFallBackToProviderSuggestions()
     {
         await using var api = new ApiScenario(Title);
