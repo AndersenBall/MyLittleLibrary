@@ -303,6 +303,11 @@ function importTitleKey(title: string) {
   return withoutLeadingArticle(arabicPartNumber(normalizeText(title)));
 }
 
+function firstEditionCover(editions: CatalogEdition[]) {
+  return editions.map(edition => edition.coverUrl?.trim())
+    .find(url => url && /^https:\/\//i.test(url) && URL.canParse(url));
+}
+
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
   const candidateNames = new Set(candidate.map(normalizeName).filter(Boolean));
@@ -392,13 +397,24 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   const editions = edition ? [edition] : work.editions ?? [];
   const suggestions = fieldsFromEditions(editions);
   delete suggestions.coverUrl;
-  for (const edition of editions) {
-    const coverUrl = edition.coverUrl?.trim();
-    if (coverUrl && /^https:\/\//i.test(coverUrl) && URL.canParse(coverUrl)) {
-      suggestions.coverUrl = coverUrl;
-      break;
+  let coverUrl = firstEditionCover(editions);
+  if (!coverUrl && !edition && !work.inLibrary && !work.readingState) {
+    try {
+      let offset = 0;
+      while (!coverUrl) {
+        const page = await track(`Catalog edition covers (offset ${offset})`,
+          status => api.getCatalogEditions(work.workId, offset, signal, status, true),
+          data => `Editions returned: ${data.editions.length}.`);
+        coverUrl = firstEditionCover(page.editions);
+        if (page.nextOffset == null || page.nextOffset <= offset) break;
+        offset = page.nextOffset;
+      }
+    } catch {
+      signal.throwIfAborted();
+      // A cover is optional; the work can still be imported.
     }
   }
+  if (coverUrl) suggestions.coverUrl = coverUrl;
   return { kind: 'resolved', work: { workId: work.workId, editionId: edition?.editionId, suggestions, titleAuthorMatch: true } };
 }
 

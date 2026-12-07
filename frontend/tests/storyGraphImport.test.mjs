@@ -301,6 +301,32 @@ Harry Potter and the Order of the Phoenix,J.K. Rowling,9781907545122,ebook,read,
   assert.deepEqual(queries.slice(2, 6).map(query => query.title), ['Losers: Part I', 'Losers: Part 1', 'Losers: Part III', 'Losers: Part 3']);
 });
 
+test('finds the first valid cover on a later edition page before saving Triple-Duty Bodyguards', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\nTriple-Duty Bodyguards,Lily Gold,B09311171S,ebook,read,No`);
+  for (const mode of ['new', 'existing', 'unavailable']) {
+    const calls = [];
+    const writes = [];
+    const { results } = await run(rows, {
+      searchCatalog: async () => work('OL27713024W', [edition('1')], { title: 'Triple-Duty Bodyguards', authors: ['Lily Gold'], readingState: mode === 'existing' ? 'Read' : null }),
+      getCatalogEditions: async (id, offset, _signal, _status, forImport) => {
+        calls.push([id, offset, forImport]);
+        if (mode === 'unavailable') throw new Error('Offline');
+        return offset === 0 ? { editions: [edition('2', { coverUrl: 'https://' })], nextOffset: 25 }
+          : { editions: [edition('3', { coverUrl: 'https://covers.example/first.jpg' }), edition('4', { coverUrl: 'https://covers.example/second.jpg' })], nextOffset: 50 };
+      },
+      bulkImportBooks: async ([row]) => {
+        if (!row.workId) return { results: [{ status: 'needsLookup' }] };
+        writes.push(row);
+        return { results: [{ status: mode === 'existing' ? 'existing' : 'historyOnly' }] };
+      },
+    });
+    assert.deepEqual(calls, (mode === 'existing' ? [] : mode === 'unavailable' ? [0] : [0, 25]).map(offset => ['OL27713024W', offset, true]));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].coverUrl, mode === 'new' ? 'https://covers.example/first.jpg' : undefined);
+    assert.equal(results[0].status, mode === 'existing' ? 'existing' : 'historyOnly');
+  }
+});
+
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Original title,Jane Doe,B000BAD,paperback,read,Yes
