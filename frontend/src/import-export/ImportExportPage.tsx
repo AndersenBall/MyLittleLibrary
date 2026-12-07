@@ -9,7 +9,7 @@ function bookName({ title, isbn }: Pick<ImportResult, 'title' | 'isbn'>) {
 function ApiResponses({ responses }: { responses: ImportResponse[] }) {
   if (!responses.length) return null;
   return <ul>{responses.map(({ operation, httpStatus, message, failed }, index) => <li key={index}>
-    {operation}{httpStatus === undefined ? '' : ` — HTTP ${httpStatus}`}: {failed && <strong>Error: </strong>}{message}
+    {operation}{httpStatus === undefined ? '' : ` — HTTP ${httpStatus}`}: {failed && <strong>Failed: </strong>}{message}
   </li>)}</ul>;
 }
 
@@ -72,7 +72,7 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
       }} />
       <button className="button button-primary" type="submit" disabled={!file || running}>{running ? 'Importing…' : 'Start import'}</button>
       {running && <p role="status">{total === 0 ? 'Reading your CSV…' : 'Keep this page open while your books are imported.'}</p>}
-      {error && <p className="form-message" role="alert">{error}</p>}
+      {error && <p className="form-message" role="alert"><strong>Failed: </strong>{error}</p>}
     </form>
     {total > 0 && <div className="stats-panel import-form">
       <label htmlFor="storygraph-progress">Import progress</label>
@@ -95,7 +95,9 @@ export default function ImportExportPage({ api }: { api: LibraryApi }) {
         <summary>Book results ({results.length}, newest first)</summary>
         <label><input type="checkbox" checked={errorsOnly} onChange={event => setErrorsOnly(event.target.checked)} /> Errors only ({issues.length})</label>
         {visibleResults.length === 0 ? <p>No book errors reported.</p> : <ol reversed>{visibleResults.map((result, index) => <li key={index}>
-          <strong>{bookName(result)}</strong> — {importStatusLabels[result.status]}{result.message && `: ${result.message}`}
+          <strong>{bookName(result)}</strong> — {result.status === 'failed' || result.status === 'needsLookup'
+            ? <><strong>Failed: </strong>{result.message || [...result.responses].reverse().find(response => response.failed)?.message || importStatusLabels[result.status]}</>
+            : <>{importStatusLabels[result.status]}{result.message && `: ${result.message}`}</>}
           <ApiResponses responses={result.responses} />
         </li>).reverse()}</ol>}
       </details>}
