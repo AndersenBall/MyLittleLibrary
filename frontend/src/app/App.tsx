@@ -19,6 +19,12 @@ const dateFilters = [
 ] as const;
 type FilterState = Omit<GalleryQuery, 'view' | 'page' | 'pageSize'>;
 
+function isCalendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function routeFromLocation(): Route { return routeForPath(window.location.pathname); }
 
 function Shell({ route, navigate, signOut, children }: { route: Route; navigate: (route: Route) => void; signOut?: () => void; children: ReactNode }) {
@@ -47,7 +53,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
   const [pageRevision, refreshPage] = useReducer((revision: number) => revision + 1, 0);
   const [filters, setFilters] = useState<FilterState>({});
-  const [dateRevisions, setDateRevisions] = useState<Record<string, number>>({});
+
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -55,12 +61,15 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const collection: BookCollection = readingHistory ? 'reading history' : 'library';
   const view = readingHistory ? 'history' : 'library';
   const hasFilters = Object.values(filters).some(Boolean);
+  const invalidDate = dateFilters.some(([key]) => filters[key] && !isCalendarDate(filters[key]));
   const invalidRange = (filters.startedFrom ?? '') > (filters.startedTo ?? '9999-12-31') ||
     (filters.finishedFrom ?? '') > (filters.finishedTo ?? '9999-12-31');
+  const filterError = invalidDate ? 'Enter a valid date as YYYY-MM-DD or clear the field.' :
+    invalidRange ? 'The end of each date range must be on or after its start.' : null;
   const lastPage = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   useEffect(() => {
-    if (invalidRange) return;
+    if (filterError) return;
     const controller = new AbortController();
     const { signal } = controller;
     setStatus('loading');
@@ -73,20 +82,14 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
       setStatus('ready');
     }).catch(() => { if (!signal.aborted) setStatus('error'); });
     return () => controller.abort();
-  }, [api, filters, invalidRange, page, pageRevision, view]);
+  }, [api, filters, filterError, page, pageRevision, view]);
   useEffect(() => {
     const controller = new AbortController();
     void api.getStats(controller.signal).then(data => { if (!controller.signal.aborted) setStats(data); }).catch(() => { if (!controller.signal.aborted) setStats('error'); });
     return () => controller.abort();
   }, [api, statsRevision]);
   const updateFilter = (key: keyof FilterState, value: string) => { setFilters(current => ({ ...current, [key]: key === 'minRating' ? (value ? Number(value) : undefined) : (value || undefined) })); setPage(1); };
-  // Recreate cleared date inputs to discard native picker edits that never reached React.
-  const clearDate = (key: typeof dateFilters[number][0]) => {
-    setDateRevisions(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
-    updateFilter(key, '');
-  };
   const clearFilters = () => {
-    setDateRevisions(current => Object.fromEntries(dateFilters.map(([key]) => [key, (current[key] ?? 0) + 1])));
     setFilters({});
     setPage(1);
   };
@@ -106,19 +109,20 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
       <label>Status<select value={filters.state ?? ''} onChange={event => updateFilter('state', event.target.value)}><option value="">All statuses</option>{states.map(value => <option key={value} value={value}>{readingStateLabels[value]}</option>)}</select></label>
       {dateFilters.map(([key, label]) => <div key={key} className="gallery-date-filter">
         <label htmlFor={`gallery-${key}`}>{label}</label>
-        <button className="gallery-clear-date" type="button" aria-label={`Clear ${label.toLowerCase()} date`} onClick={() => clearDate(key)}>Clear</button>
-        <input key={dateRevisions[key] ?? 0} id={`gallery-${key}`} type="date" value={filters[key] ?? ''} onChange={event => updateFilter(key, event.target.value)} />
+        <button className="gallery-clear-date" type="button" aria-label={`Clear ${label.toLowerCase()} date`} onClick={() => updateFilter(key, '')}>Clear</button>
+        <input id={`gallery-${key}`} type="text" placeholder="YYYY-MM-DD" maxLength={10} value={filters[key] ?? ''}
+          aria-invalid={Boolean(filters[key] && !isCalendarDate(filters[key]))} onChange={event => updateFilter(key, event.target.value)} />
       </div>)}
       <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{editionFormatLabel(value)}</option>)}</select></label>
       <label>Minimum stars<select value={filters.minRating?.toString() ?? ''} onChange={event => updateFilter('minRating', event.target.value)}><option value="">Any rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+</option>)}</select></label>
       <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>
     </div>
-    {invalidRange && <p className="status-panel error" role="alert">The end of each date range must be on or after its start.</p>}
-    {!invalidRange && status === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
-    {!invalidRange && status === 'error' && <div className="status-panel error" role="alert"><strong>We couldn’t load your {collection}.</strong><span>Check your connection and try again.</span><button className="button button-secondary" type="button" onClick={refreshPage}>Retry</button></div>}
-    {!invalidRange && status === 'ready' && <p className="gallery-match-count" role="status">{totalCount.toLocaleString()} {totalCount === 1 ? 'book' : 'books'} matched</p>}
-    {!invalidRange && status === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{hasFilters ? 'No books match these filters' : readingHistory ? 'No reading history yet' : 'Your shelf is waiting'}</h2><p>{hasFilters ? 'Try adjusting your filters or clear them to see every book.' : readingHistory ? 'Find a book in the catalog and choose a reading state.' : 'Search the catalog to find your next favorite book, then add it here.'}</p>{hasFilters ? <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button> : <button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button>}</div>}
-    {!invalidRange && status === 'ready' && books.length > 0 && <><div className="book-grid">{books.map(book => <button className="book-card" key={book.workId} type="button" onClick={event => { cardOpener.current = event.currentTarget; setSelected(book); }} aria-label={`View details for ${book.title}`}>
+    {filterError && <p className="status-panel error" role="alert">{filterError}</p>}
+    {!filterError && status === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
+    {!filterError && status === 'error' && <div className="status-panel error" role="alert"><strong>We couldn’t load your {collection}.</strong><span>Check your connection and try again.</span><button className="button button-secondary" type="button" onClick={refreshPage}>Retry</button></div>}
+    {!filterError && status === 'ready' && <p className="gallery-match-count" role="status">{totalCount.toLocaleString()} {totalCount === 1 ? 'book' : 'books'} matched</p>}
+    {!filterError && status === 'ready' && books.length === 0 && <div className="empty-state"><div className="empty-art"><span>✦</span><span>▱</span><span>✧</span></div><h2>{hasFilters ? 'No books match these filters' : readingHistory ? 'No reading history yet' : 'Your shelf is waiting'}</h2><p>{hasFilters ? 'Try adjusting your filters or clear them to see every book.' : readingHistory ? 'Find a book in the catalog and choose a reading state.' : 'Search the catalog to find your next favorite book, then add it here.'}</p>{hasFilters ? <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button> : <button className="button button-primary" type="button" onClick={() => navigate('add')}>Find a book</button>}</div>}
+    {!filterError && status === 'ready' && books.length > 0 && <><div className="book-grid">{books.map(book => <button className="book-card" key={book.workId} type="button" onClick={event => { cardOpener.current = event.currentTarget; setSelected(book); }} aria-label={`View details for ${book.title}`}>
       <Cover src={book.coverUrl} title={book.title} authors={book.authors} /><div className="book-info"><h2>{book.title}</h2><p>{book.authors.join(', ') || 'Unknown author'}</p>{(book.pageCount != null || editionFormatLabel(book.format)) && <p>{[editionFormatLabel(book.format), book.pageCount != null && `${book.pageCount} pages`].filter(Boolean).join(' · ')}</p>}{readingHistory && book.readingState !== null && <><p>{readingStateLabels[book.readingState]}</p>{book.rating != null && <Stars rating={book.rating} />}</>}</div>
     </button>)}</div><nav className="gallery-pagination" aria-label="Gallery pages"><button className="button button-secondary" type="button" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>Previous</button><span>Page {page} of {lastPage}</span><button className="button button-secondary" type="button" disabled={page >= lastPage} onClick={() => setPage(current => current + 1)}>Next</button></nav></>}
     {selected && <BookDetailsDialog workId={selected.workId} title={selected.title} api={api} collection={collection} onClose={closeDetails} onRemove={() => { refreshGallery(); heading.current?.focus(); }} onChange={refreshGallery} />}
