@@ -14,6 +14,7 @@ export type GalleryQuery = Omit<ListBooksData['query'], 'view' | 'state' | 'form
   state?: ReadingState;
   format?: EditionFormat;
   minRating?: number;
+  unrated?: boolean;
 };
 export type BookCollection = 'library' | 'reading history';
 export type BookReview = UpdateBookReviewRequest;

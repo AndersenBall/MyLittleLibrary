@@ -290,6 +290,7 @@ export type ListBooksData = {
         finishedTo?: string;
         format?: string;
         minRating?: string;
+        unrated?: boolean;
         page?: number;
         pageSize?: number;
     };

@@ -74,7 +74,7 @@ public static class ReadingHistoryHandler
 
     public static async Task<Results<Ok<BookGalleryPage>, ProblemHttpResult>> ListBooks(
         string view, string? state, string? startedFrom, string? startedTo,
-        string? finishedFrom, string? finishedTo, string? format, string? minRating,
+        string? finishedFrom, string? finishedTo, string? format, string? minRating, bool? unrated,
         int? page, int? pageSize, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (view is not ("library" or "history"))
@@ -133,6 +133,7 @@ public static class ReadingHistoryHandler
         if (finishTo is { } ft) query = query.Where(entry => entry.FinishDate != null && entry.FinishDate <= ft);
         if (requestedFormat is { } selectedFormat) query = query.Where(entry => entry.Format == selectedFormat);
         if (rating is { } minimumRating) query = query.Where(entry => entry.Rating >= minimumRating);
+        if (unrated is true) query = query.Where(entry => entry.Rating == null);
 
         var ordered = view == "library"
             ? query.OrderByDescending(entry => entry.AddedToLibraryAt).ThenBy(entry => entry.WorkId)
