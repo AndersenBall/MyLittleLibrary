@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Indexes;
 
 [JsonConverter(typeof(ReadingStateJsonConverter))]
 public enum ReadingState { Read, ToBeRead, CurrentlyReading, DidNotFinish }
@@ -59,4 +60,37 @@ public sealed class ReadingHistoryEntry
     public BookGalleryEntry ToGallery(LibraryBook work) =>
         new(WorkId, work.Title, work.Authors, CoverUrl, PageCount, Format, Isbn, AddedToLibraryAt, State, Rating,
             ReviewComment, StartDate, FinishDate);
+}
+
+internal sealed class ReadingHistory_ByBook : AbstractIndexCreationTask<ReadingHistoryEntry, ReadingHistory_ByBook.Row>
+{
+    public sealed class Row
+    {
+        public string OwnerKey { get; set; } = null!;
+        public string WorkId { get; set; } = null!;
+        public DateTimeOffset? AddedToLibraryAt { get; set; }
+        public ReadingState? State { get; set; }
+        public DateOnly? StartDate { get; set; }
+        public DateOnly? FinishDate { get; set; }
+        public EditionFormat? Format { get; set; }
+        public decimal? Rating { get; set; }
+        public string TitleSort { get; set; } = null!;
+    }
+
+    public ReadingHistory_ByBook() => Map = entries =>
+        from entry in entries
+        let work = LoadDocument<LibraryBook>("LibraryBooks/" + entry.WorkId)
+        where work != null
+        select new Row
+        {
+            OwnerKey = entry.OwnerKey,
+            WorkId = entry.WorkId,
+            AddedToLibraryAt = entry.AddedToLibraryAt,
+            State = entry.State,
+            StartDate = entry.StartDate,
+            FinishDate = entry.FinishDate,
+            Format = entry.Format,
+            Rating = entry.Rating,
+            TitleSort = work.Title.ToLowerInvariant()
+        };
 }

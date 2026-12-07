@@ -62,9 +62,10 @@ public sealed class FrontendHostingTests
                 Assert.Equal(HttpStatusCode.Unauthorized, protectedRoute.StatusCode);
             }
 
-            using var books = await scenario.Client.GetAsync("/api/reading-history/books", ct);
+            using var books = await scenario.Client.GetAsync("/api/reading-history/books?view=library", ct);
             Assert.Equal(HttpStatusCode.OK, books.StatusCode);
-            Assert.Equal("[]", await books.Content.ReadAsStringAsync(ct));
+            using var booksJson = JsonDocument.Parse(await books.Content.ReadAsStringAsync(ct));
+            Assert.Empty(booksJson.RootElement.GetProperty("items").EnumerateArray());
             using var unknownApi = await scenario.Client.GetAsync("/api/missing", ct);
             Assert.Equal(HttpStatusCode.NotFound, unknownApi.StatusCode);
         }
