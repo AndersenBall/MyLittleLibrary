@@ -113,7 +113,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
         <input id={`gallery-${key}`} type="text" placeholder="YYYY-MM-DD" maxLength={10} value={filters[key] ?? ''}
           aria-invalid={Boolean(filters[key] && !isCalendarDate(filters[key]))} onChange={event => updateFilter(key, event.target.value)} />
       </div>)}
-      <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{editionFormatLabel(value)}</option>)}</select></label>
+      <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       <label>Minimum stars<select value={filters.minRating?.toString() ?? ''} onChange={event => updateFilter('minRating', event.target.value)}><option value="">Any rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+</option>)}</select></label>
       <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>
     </div>
