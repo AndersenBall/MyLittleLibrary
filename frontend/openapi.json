@@ -34,7 +34,7 @@
             }
           },
           {
-            "name": "forImport",
+            "name": "englishOnly",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -102,7 +102,7 @@
             }
           },
           {
-            "name": "forImport",
+            "name": "englishOnly",
             "in": "query",
             "schema": {
               "type": "boolean"

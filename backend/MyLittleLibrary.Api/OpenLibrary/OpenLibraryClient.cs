@@ -11,15 +11,11 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
-    internal Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, bool forImport, CancellationToken ct) =>
-        SearchWorksAsync(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}", englishOnly: !forImport || canonicalIsbn is null, ct);
+    internal Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, bool englishOnly, CancellationToken ct) =>
+        SearchWorksAsync(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}", englishOnly, ct);
 
-    internal async Task<OpenLibrarySearchHit[]> SearchByTitleAuthorAsync(string title, string author, bool forImport, CancellationToken ct)
-    {
-        var query = $"title:{QuoteSearchTerm(title)} author:{QuoteSearchTerm(author)}";
-        var results = await SearchWorksAsync(query, englishOnly: true, ct);
-        return forImport && results.Length == 0 ? await SearchWorksAsync(query, englishOnly: false, ct) : results;
-    }
+    internal Task<OpenLibrarySearchHit[]> SearchByTitleAuthorAsync(string title, string author, bool englishOnly, CancellationToken ct) =>
+        SearchWorksAsync($"title:{QuoteSearchTerm(title)} author:{QuoteSearchTerm(author)}", englishOnly, ct);
 
     private static string QuoteSearchTerm(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
@@ -48,12 +44,12 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         return [.. results];
     }
 
-    internal async Task<(OpenLibraryEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, bool forImport, CancellationToken ct)
+    internal async Task<(OpenLibraryEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, bool englishOnly, CancellationToken ct)
     {
         if (await FetchEditionPageAsync(workId, offset, limit: 25, ct) is not { } page) return null;
         var (total, editions, englishIds) = page;
         var next = offset + editions.Length;
-        return (forImport ? editions : editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null);
+        return (englishOnly ? editions.Where(e => englishIds.Contains(e.EditionId)).ToArray() : editions, next < total ? next : null);
     }
 
     internal async Task<OpenLibraryWorkMetadata?> FetchWorkMetadataAsync(string workId, CancellationToken ct)

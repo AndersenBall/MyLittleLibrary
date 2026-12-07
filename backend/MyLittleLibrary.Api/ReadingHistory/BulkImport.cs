@@ -21,11 +21,6 @@ public static class BulkImportHandler
         var candidatesByIsbn = editions.SelectMany(edition => edition.Isbn10.Concat(edition.Isbn13)
                 .Select(Isbn.Normalize).OfType<string>().Distinct().Select(isbn => (isbn, edition)))
             .ToLookup(match => match.isbn, match => match.edition, StringComparer.Ordinal);
-        var pageFallbackWorkIds = lookupIsbns.Where((isbn, index) => isbn is not null && rows[index]?.PageCount is null)
-            .OfType<string>().Distinct().SelectMany(isbn => candidatesByIsbn[isbn])
-            .Where(edition => edition.PageCount is null or <= 0).Select(edition => edition.WorkId).Distinct().ToArray();
-        var siblingPages = (pageFallbackWorkIds.Length == 0 ? [] : await LibraryEdition.LoadForWorksAsync(session, pageFallbackWorkIds, ct))
-            .Where(edition => edition.PageCount > 0).ToLookup(edition => edition.WorkId, edition => edition.PageCount, StringComparer.Ordinal);
 
         for (var index = 0; index < rows.Length; index++)
         {
@@ -74,8 +69,7 @@ public static class BulkImportHandler
                 workId = match.Key;
                 var cover = new CopyDetails { CoverUrl = Agreed(match.Select(edition => edition.CoverUrl)) };
                 var suggestedCover = cover.TryNormalize(out var normalizedCover, out _) ? normalizedCover.CoverUrl : null;
-                var matchPages = match.Select(edition => edition.PageCount).Where(count => count > 0).ToArray();
-                var pages = matchPages.Length == 0 ? siblingPages[workId].FirstOrDefault() : Agreed(matchPages);
+                var pages = Agreed(match.Select(edition => edition.PageCount));
                 copy = new CopyDetails
                 {
                     CoverUrl = copy.CoverUrl ?? suggestedCover,

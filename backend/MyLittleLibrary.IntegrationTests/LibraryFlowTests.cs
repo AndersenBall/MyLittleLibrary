@@ -75,7 +75,7 @@ public sealed class LibraryFlowTests
     public async Task ImportIsbnSearchRetainsExactEditionWithoutLanguageMetadata()
     {
         await using var api = new ApiScenario("isbn:9781907545122");
-        var results = await GetJsonAsync(api.Client, "/api/catalog/search?q=9781907545122&forImport=true");
+        var results = await GetJsonAsync(api.Client, "/api/catalog/search?q=9781907545122&englishOnly=false");
         var work = Assert.Single(results.EnumerateArray());
         Assert.Equal("OL82548W", work.GetProperty("workId").GetString());
         var edition = Assert.Single(work.GetProperty("editions").EnumerateArray());
@@ -85,14 +85,16 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
-    public async Task OnlyImportRetriesEmptyTitleAuthorSearchWithoutEnglishFilter()
+    public async Task StructuredSearchMakesOneProviderRequestWithTheRequestedLanguageFilter()
     {
         const string query = "title:\"Sin Bin\" author:\"Chelsea Curto\"";
         const string path = "/api/catalog/search?title=Sin%20Bin&author=Chelsea%20Curto";
         await using var api = new ApiScenario(query + " language:eng", query + " language:eng", query);
         Assert.Empty((await GetJsonAsync(api.Client, path)).EnumerateArray());
         Assert.Single(api.Catalog.Requests);
-        var work = Assert.Single((await GetJsonAsync(api.Client, path + "&forImport=true")).EnumerateArray());
+        Assert.Empty((await GetJsonAsync(api.Client, path + "&englishOnly=true")).EnumerateArray());
+        Assert.Equal(2, api.Catalog.Requests.Count);
+        var work = Assert.Single((await GetJsonAsync(api.Client, path + "&englishOnly=false")).EnumerateArray());
         Assert.Equal("OL44656847W", work.GetProperty("workId").GetString());
         Assert.Equal(3, api.Catalog.Requests.Count);
     }

@@ -6,7 +6,7 @@ using Raven.Client.Documents.Session;
 public static class CatalogHandler
 {
     public static async Task<Results<Ok<CatalogWork[]>, ValidationProblem, ProblemHttpResult>> SearchCatalog(
-        string? q, string? title, string? author, bool? forImport, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
+        string? q, string? title, string? author, bool? englishOnly, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
     {
         var query = q?.Trim();
         title = title?.Trim();
@@ -24,8 +24,8 @@ public static class CatalogHandler
             works = isbn is not null ? await FindByIsbnAsync(isbn, store, ct) : [];
             if (works.Length == 0)
             {
-                var hits = structured ? await catalog.SearchByTitleAuthorAsync(title!, author!, forImport == true, ct)
-                    : await catalog.SearchAsync(query!, isbn, forImport == true, ct);
+                var hits = structured ? await catalog.SearchByTitleAuthorAsync(title!, author!, englishOnly ?? true, ct)
+                    : await catalog.SearchAsync(query!, isbn, englishOnly ?? true, ct);
                 works = hits.Select(hit => new CatalogSearchHit(hit.Work.WorkId, hit.Work.Title, hit.Work.Authors,
                     hit.Work.FirstPublicationYear, hit.Editions.Select(CatalogEdition.From).ToArray())).ToArray();
             }
@@ -53,14 +53,14 @@ public static class CatalogHandler
     }
 
     public static async Task<Results<Ok<CatalogEditionPage>, ProblemHttpResult>> GetCatalogEditions(
-        string workId, int? offset, bool? forImport, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
+        string workId, int? offset, bool? englishOnly, ClaimsPrincipal user, OpenLibraryClient catalog, IDocumentStore store, CancellationToken ct)
     {
         if (offset < 0) return TypedResults.Problem("The edition offset must not be negative.", statusCode: 400);
         if (!LibraryBook.IsValidWorkId(workId))
             return TypedResults.Problem("A valid Open Library work ID is required.", statusCode: 400);
 
         (OpenLibraryEdition[] Editions, int? NextOffset)? page;
-        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, forImport == true, ct); }
+        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, englishOnly ?? true, ct); }
         catch (CatalogUnavailableException ex)
         {
             return TypedResults.Problem(title: ex.Message, statusCode: 503);

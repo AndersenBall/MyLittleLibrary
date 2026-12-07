@@ -278,7 +278,7 @@ function consistent<T>(values: Array<T | null | undefined>): T | undefined {
 function fieldsFromEditions(editions: CatalogEdition[]): SuggestedFields {
   const fields: SuggestedFields = {};
   const coverUrl = firstEditionCover(editions);
-  const pageCount = firstEditionPageCount(editions);
+  const pageCount = consistent(editions.map(edition => edition.pageCount));
   const format = consistent(editions.map(edition => edition.format));
   if (coverUrl) fields.coverUrl = coverUrl;
   if (pageCount != null) fields.pageCount = pageCount;
@@ -308,31 +308,6 @@ function firstEditionCover(editions: CatalogEdition[]) {
     .find(url => url && /^https:\/\//i.test(url) && URL.canParse(url));
 }
 
-function firstEditionPageCount(editions: CatalogEdition[]) {
-  return editions.map(edition => edition.pageCount)
-    .find(count => count != null && Number.isInteger(count) && count > 0 && count <= 2_147_483_647);
-}
-
-async function fillEditionSuggestions(api: LibraryApi, work: CatalogWork, signal: AbortSignal, track: TrackRequest,
-  suggestions: SuggestedFields, offset: number | null, needCover: boolean, needPages: boolean) {
-  if (work.inLibrary || work.readingState) return;
-  try {
-    while (offset !== null && ((needCover && !suggestions.coverUrl) || (needPages && !suggestions.pageCount))) {
-      const currentOffset: number = offset;
-      const page = await track(`Catalog edition suggestions (offset ${currentOffset})`,
-        status => api.getCatalogEditions(work.workId, currentOffset, signal, status, true),
-        data => `Editions returned: ${data.editions.length}.`);
-      const cover = needCover ? firstEditionCover(page.editions) : undefined;
-      const pages = needPages ? firstEditionPageCount(page.editions) : undefined;
-      if (cover) suggestions.coverUrl ??= cover;
-      if (pages) suggestions.pageCount ??= pages;
-      offset = page.nextOffset != null && page.nextOffset > currentOffset ? page.nextOffset : null;
-    }
-  } catch {
-    signal.throwIfAborted();
-    // Cover and page count suggestions are optional.
-  }
-}
 
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
@@ -346,28 +321,26 @@ function exactIsbnMatches(works: CatalogWork[], canonical: string) {
     .map(edition => ({ work, edition })));
 }
 
-async function findRemoteIsbn(api: LibraryApi, row: StoryGraphRow, canonical: string, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<ResolvedWork | null> {
-  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status, true),
+async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<ResolvedWork | null> {
+  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status, false),
     data => `Works returned: ${data.length}.`);
   searched.push(...works);
   const matches = exactIsbnMatches(works, canonical);
   let browsedCover: string | undefined;
-  let browsedPages: number | null | undefined;
-  let nextOffset: number | null = 0;
+
   if (!matches.length) {
     // The search projection can be incomplete. Browse in result order until a work has an exact match.
     for (const work of works) {
       let offset = 0;
       browsedCover = undefined;
-      browsedPages = undefined;
+
       do {
         signal.throwIfAborted();
         const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
-          status => api.getCatalogEditions(work.workId, offset, signal, status, true),
+          status => api.getCatalogEditions(work.workId, offset, signal, status, false),
           data => `Editions returned: ${data.editions.length}.`);
         browsedCover ??= firstEditionCover(page.editions);
-        browsedPages ??= firstEditionPageCount(page.editions);
-        nextOffset = page.nextOffset != null && page.nextOffset > offset ? page.nextOffset : null;
+
         matches.push(...page.editions
           .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
           .map(edition => ({ work, edition })));
@@ -384,10 +357,7 @@ async function findRemoteIsbn(api: LibraryApi, row: StoryGraphRow, canonical: st
   const editionIds = [...new Set(editions.map(edition => edition.editionId))];
   const suggestions = fieldsFromEditions(editions);
   const coverUrl = firstEditionCover(first.work.editions ?? []) ?? browsedCover;
-  const pageCount = firstEditionPageCount(first.work.editions ?? []) ?? browsedPages;
   if (coverUrl) suggestions.coverUrl ??= coverUrl;
-  if (pageCount) suggestions.pageCount ??= pageCount;
-  await fillEditionSuggestions(api, first.work, signal, track, suggestions, nextOffset, !row.coverUrl, row.pageCount == null);
   return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions };
 }
 
@@ -413,8 +383,10 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
     const key = importTitleKey(candidate);
     return key === title || (mainKey !== '' && key === mainKey);
   };
-  async function search(titleQuery: string, operation: string) {
-    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author }, signal, status, true),
+  async function search(titleQuery: string, englishOnly: boolean) {
+    const operation = englishOnly && titleQuery === fullTitle ? 'Catalog title/author search'
+      : `Catalog title/author retry (${titleQuery}${englishOnly ? '' : ', all languages'})`;
+    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author }, signal, status, englishOnly),
       data => `Works returned: ${data.length}.`);
     searched.push(...works);
     for (const work of works) {
@@ -427,18 +399,20 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   const queries = new Set([fullTitle, withoutLeadingArticle(fullTitle), arabicPartNumber(fullTitle),
     arabicPartNumber(withoutLeadingArticle(fullTitle)), mainTitle, withoutLeadingArticle(mainTitle)]);
   let match;
-  for (const query of queries) {
-    if (!query) continue;
-    match = await search(query, query === fullTitle ? 'Catalog title/author search' : `Catalog title/author retry (${query})`);
+  for (const englishOnly of [true, false]) {
+    for (const query of queries) {
+      if (!query) continue;
+      match = await search(query, englishOnly);
+      if (match) break;
+    }
     if (match) break;
   }
   if (!match) return unresolved('No catalog work matched the exact title and author.');
   const { work, edition } = match;
   const editions = edition ? [edition] : work.editions ?? [];
   const suggestions = fieldsFromEditions(editions);
-  const pageCount = firstEditionPageCount(work.editions ?? []);
-  if (pageCount) suggestions.pageCount ??= pageCount;
-  await fillEditionSuggestions(api, work, signal, track, suggestions, 0, !edition, row.pageCount == null);
+  const coverUrl = firstEditionCover(work.editions ?? []);
+  if (coverUrl) suggestions.coverUrl ??= coverUrl;
   return { kind: 'resolved', work: { workId: work.workId, editionId: edition?.editionId, suggestions, titleAuthorMatch: true } };
 }
 
@@ -446,7 +420,7 @@ async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: strin
   signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
   const searched: CatalogWork[] = [];
   if (canonical) {
-    const isbnMatch = await findRemoteIsbn(api, row, canonical, signal, track, searched);
+    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track, searched);
     if (isbnMatch) return { kind: 'resolved', work: isbnMatch };
   }
   return findByTitleAuthor(api, row, signal, track, searched);

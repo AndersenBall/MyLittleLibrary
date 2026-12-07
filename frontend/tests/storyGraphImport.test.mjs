@@ -254,14 +254,16 @@ test('retries once without a leading article only if the full search has no vali
     const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\n${title},Jane Doe,,paperback,read,No`);
     const queries = [];
     const { results } = await run(rows, {
-      searchCatalog: async query => {
-        queries.push(query);
-        return work('OL123W', [], { title: short, authors: [matchOnFirst || queries.length === 2 ? 'Jane Doe' : 'Other Author'] });
+      searchCatalog: async (query, _signal, _status, englishOnly) => {
+        queries.push([query, englishOnly]);
+        return work('OL123W', [], { title: short, authors: [matchOnFirst || (title !== short && queries.length === 2) ? 'Jane Doe' : 'Other Author'] });
       },
       bulkImportBooks: async batch => ({ results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] }),
       getCatalogEditions: never,
     });
-    assert.deepEqual(queries, (matchOnFirst || title === short ? [title] : [title, short]).map(title => ({ title, author: 'Jane Doe' })));
+    assert.deepEqual(queries, matchOnFirst ? [[{ title, author: 'Jane Doe' }, true]] : title === short
+      ? [[{ title, author: 'Jane Doe' }, true], [{ title, author: 'Jane Doe' }, false]]
+      : [[{ title, author: 'Jane Doe' }, true], [{ title: short, author: 'Jane Doe' }, true]]);
     assert.equal(results[0].status, expected);
   }
 });
@@ -275,17 +277,18 @@ Harry Potter and the Order of the Phoenix,J.K. Rowling,9781907545122,ebook,read,
   const queries = [];
   const writes = [];
   const { results } = await run(rows, {
-    searchCatalog: async (query, _signal, _status, forImport) => {
-      assert.equal(forImport, true);
-      queries.push(query);
-      if (typeof query === 'string') return [];
+    searchCatalog: async (query, _signal, _status, englishOnly) => {
+      queries.push([query, englishOnly]);
+      if (typeof query === 'string') { assert.equal(englishOnly, false); return []; }
       if (query.title.startsWith('The Office BFFs:')) return work('OL24463222W', [], { title: 'The Office BFFs', authors: ['Jenna Fischer', 'Angela Kinsey'] });
       if (query.title === 'Harry Potter and the Order of the Phoenix')
         return query.author === 'J. K. Rowling' ? work('OL82548W', [], { title: query.title, authors: ['J. K. Rowling'] }) : [];
       const wrong = work('OL2W', [edition('2', { title: 'Losers: Part 2' })], { title: 'Losers', authors: ['Harley Laroux'] });
-      return query.title === 'Losers: Part 1' ? [...wrong,
-        ...work('OL45734222W', [edition('1', { editionId: 'OL63240202M', title: 'Losers: Part 1' })], { title: 'Losers', authors: ['Harley Laroux'] }),
-      ] : wrong;
+      if (query.title === 'Losers: Part 1' && englishOnly) return [...wrong,
+        ...work('OL38005832W', [edition('1', { editionId: 'OL12345M', title: 'Losers: Part 1' })], { title: 'Losers', authors: ['Harley Laroux'] }),
+      ];
+      return query.title === 'Losers: Part I' && !englishOnly
+        ? work('OL45734222W', [edition('1', { title: 'Losers: Part I' })], { title: 'Losers', authors: ['Harley Laroux'] }) : wrong;
     },
     bulkImportBooks: async batch => {
       if (!batch[0].workId) return { results: batch.map(() => ({ status: 'needsLookup' })) };
@@ -296,63 +299,52 @@ Harry Potter and the Order of the Phoenix,J.K. Rowling,9781907545122,ebook,read,
   });
   assert.deepEqual(results.map(result => result.status), ['historyOnly', 'historyOnly', 'needsLookup', 'historyOnly']);
   assert.deepEqual(writes.map(({ workId, editionId }) => [workId, editionId]), [
-    ['OL24463222W', undefined], ['OL45734222W', 'OL63240202M'], ['OL82548W', undefined],
+    ['OL24463222W', undefined], ['OL38005832W', 'OL12345M'], ['OL82548W', undefined],
   ]);
-  assert.deepEqual(queries.slice(2, 6).map(query => query.title), ['Losers: Part I', 'Losers: Part 1', 'Losers: Part III', 'Losers: Part 3']);
+  assert.deepEqual(queries.slice(2, 8).map(([query, englishOnly]) => [query.title, englishOnly]), [
+    ['Losers: Part I', true], ['Losers: Part 1', true],
+    ['Losers: Part III', true], ['Losers: Part 3', true], ['Losers: Part III', false], ['Losers: Part 3', false],
+  ]);
 });
 
-test('finds the first valid cover on a later edition page before saving Triple-Duty Bodyguards', async () => {
-  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\nTriple-Duty Bodyguards,Lily Gold,B09311171S,ebook,read,No`);
-  for (const mode of ['new', 'existing', 'unavailable']) {
-    const calls = [];
-    const writes = [];
-    const { results } = await run(rows, {
-      searchCatalog: async () => work('OL27713024W', [edition('1')], { title: 'Triple-Duty Bodyguards', authors: ['Lily Gold'], readingState: mode === 'existing' ? 'Read' : null }),
-      getCatalogEditions: async (id, offset, _signal, _status, forImport) => {
-        calls.push([id, offset, forImport]);
-        if (mode === 'unavailable') throw new Error('Offline');
-        return offset === 0 ? { editions: [edition('2', { coverUrl: 'https://' })], nextOffset: 25 }
-          : { editions: [edition('3', { coverUrl: 'https://covers.example/first.jpg', pageCount: -1 }), edition('4', { coverUrl: 'https://covers.example/second.jpg', pageCount: 312 })], nextOffset: 50 };
-      },
-      bulkImportBooks: async ([row]) => {
-        if (!row.workId) return { results: [{ status: 'needsLookup' }] };
-        writes.push(row);
-        return { results: [{ status: mode === 'existing' ? 'existing' : 'historyOnly' }] };
-      },
-    });
-    assert.deepEqual(calls, (mode === 'existing' ? [] : mode === 'unavailable' ? [0] : [0, 25]).map(offset => ['OL27713024W', offset, true]));
-    assert.equal(writes.length, 1);
-    assert.equal(writes[0].coverUrl, mode === 'new' ? 'https://covers.example/first.jpg' : undefined);
-    assert.equal(writes[0].pageCount, mode === 'new' ? 312 : undefined);
-    assert.equal(results[0].status, mode === 'existing' ? 'existing' : 'historyOnly');
-  }
-});
-
-test('keeps Wallbanger’s exact ISBN edition but uses a sibling edition cover when needed', async () => {
-  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\nWallbanger,Alice Clayton,9781623420024,paperback,read,No`);
+test('uses returned cover suggestions without browsing for optional copy metadata', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Wallbanger,Alice Clayton,9781623420024,paperback,read,No
+Triple-Duty Bodyguards,Lily Gold,B09311171S,ebook,read,No`);
   const writes = [];
-  const exact = edition('9781623420024', { editionId: 'OL31050462M' });
   const { results } = await run(rows, {
-    searchCatalog: async query => {
-      assert.equal(query, '9781623420024');
-      return work('OL19705364W', [exact], { title: 'Wallbanger', authors: ['Alice Clayton'] });
-    },
-    getCatalogEditions: async (id, offset) => {
-      assert.equal(id, 'OL19705364W');
-      assert.equal(offset, 0);
-      return { editions: [exact, edition('9781476741185', { coverUrl: 'https://covers.example/wallbanger.jpg', pageCount: 325 })], nextOffset: null };
-    },
-    bulkImportBooks: async ([row]) => {
-      if (!row.workId) return { results: [{ status: 'needsLookup' }] };
-      writes.push(row);
+    searchCatalog: async query => typeof query === 'string'
+      ? work('OL19705364W', [edition('9781623420024', { editionId: 'OL31050462M' }),
+        edition('9781476741185', { coverUrl: 'https://covers.example/wallbanger.jpg', pageCount: 325 })], { title: 'Wallbanger', authors: ['Alice Clayton'] })
+      : work('OL27713024W', [edition('1')], { title: 'Triple-Duty Bodyguards', authors: ['Lily Gold'] }),
+    getCatalogEditions: never,
+    bulkImportBooks: async batch => {
+      if (!batch[0].workId) return { results: batch.map(() => ({ status: 'needsLookup' })) };
+      writes.push(batch[0]);
       return { results: [{ status: 'historyOnly' }] };
     },
   });
-  assert.equal(results[0].status, 'historyOnly');
-  assert.equal(writes[0].pageCount, 325);
-  assert.deepEqual(writes.map(({ workId, editionId, coverUrl }) => ({ workId, editionId, coverUrl })), [
-    { workId: 'OL19705364W', editionId: 'OL31050462M', coverUrl: 'https://covers.example/wallbanger.jpg' },
+  assert.deepEqual(results.map(result => result.status), ['historyOnly', 'historyOnly']);
+  assert.deepEqual(writes.map(({ workId, editionId, coverUrl, pageCount }) => [workId, editionId, coverUrl, pageCount]), [
+    ['OL19705364W', 'OL31050462M', 'https://covers.example/wallbanger.jpg', undefined],
+    ['OL27713024W', undefined, undefined, undefined],
   ]);
+});
+
+test('retries Sin Bin without the language filter after the English search misses', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\nSin Bin,Chelsea Curto,,ebook,read,No`);
+  const queries = [];
+  const { results } = await run(rows, {
+    searchCatalog: async (query, _signal, _status, englishOnly) => {
+      queries.push([query, englishOnly]);
+      return englishOnly ? [] : work('OL44656847W', [], { title: 'sin bin', authors: ['Chelsea Curto'] });
+    },
+    getCatalogEditions: never,
+    bulkImportBooks: async ([row]) => ({ results: [{ status: row.workId === 'OL44656847W' ? 'historyOnly' : 'needsLookup' }] }),
+  });
+  const query = { title: 'Sin Bin', author: 'Chelsea Curto' };
+  assert.deepEqual(queries, [[query, true], [query, false]]);
+  assert.equal(results[0].status, 'historyOnly');
 });
 
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
@@ -409,7 +401,7 @@ No match,Jane Doe,9780439064873,paperback,read,Yes`);
     operation: 'Catalog ISBN search', httpStatus: 503, message: 'Open Library is temporarily unavailable.', failed: true,
   });
   assert.match(results[1].message, /No catalog work matched/);
-  assert.deepEqual(calls, ['9780140328721', '9780439064873', { title: 'No match', author: 'Jane Doe' }]);
+  assert.deepEqual(calls, ['9780140328721', '9780439064873', { title: 'No match', author: 'Jane Doe' }, { title: 'No match', author: 'Jane Doe' }]);
 });
 
 test('deduplicates confirmed memberships without skipping unresolved rows or a missing shelf entry', async () => {
@@ -423,7 +415,7 @@ Repeat,Jane Doe,B000BAD,paperback,read,Yes`);
     getCatalogEditions: never,
   });
   assert.deepEqual(unresolved.results.map(result => result.status), ['needsLookup', 'needsLookup']);
-  assert.equal(searches, 2);
+  assert.equal(searches, 4);
 
   const duplicateRows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Repeat,Jane Doe,0-140-32872-6,paperback,read,No
