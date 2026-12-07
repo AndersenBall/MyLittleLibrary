@@ -300,9 +300,10 @@ function exactIsbnMatches(works: CatalogWork[], canonical: string) {
     .map(edition => ({ work, edition })));
 }
 
-async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest): Promise<ResolvedWork | null> {
+async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<ResolvedWork | null> {
   const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status),
     data => `Works returned: ${data.length}.`);
+  searched.push(...works);
   const matches = exactIsbnMatches(works, canonical);
   if (!matches.length) {
     // The search projection can be incomplete. Browse in result order until a work has an exact match.
@@ -330,28 +331,35 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
   return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
 }
 
-async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<WorkResolution> {
+  const unresolved = (reason: string): WorkResolution => {
+    const works = [...new Map(searched.map(work => [work.workId, work])).values()];
+    const candidates = works.map(work => `“${work.title || '(missing title)'}” by ${work.authors.join(', ') || '(missing authors)'}`).join('; ');
+    return { kind: 'unresolved', reason: `${reason} CSV: “${row.title || '(missing title)'}” by ${row.authors.join(', ') || '(missing authors)'}. Candidates: ${candidates || 'none returned'}.` };
+  };
   if (!row.title.trim() || !row.authors.length) {
-    return { kind: 'unresolved', reason: 'A title and author are required when no work matches the ISBN.' };
+    return unresolved('A title and author are required when no work matches the ISBN.');
   }
   const works = await track('Catalog title/author search', status => api.searchCatalog(row.title.trim(), signal, status),
     data => `Works returned: ${data.length}.`);
+  searched.push(...works);
   const title = normalizeText(row.title);
   const candidates = works.filter(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
   const byWork = new Map(candidates.map(work => [work.workId, work]));
-  if (byWork.size === 0) return { kind: 'unresolved', reason: `No catalog work matched the exact title and author for “${row.title}”.` };
-  if (byWork.size !== 1) return { kind: 'unresolved', reason: 'More than one catalog work matched the exact title and author.' };
+  if (byWork.size === 0) return unresolved('No catalog work matched the exact title and author.');
+  if (byWork.size !== 1) return unresolved('More than one catalog work matched the exact title and author.');
   const work = byWork.values().next().value as CatalogWork;
   return { kind: 'resolved', work: { workId: work.workId, suggestions: fieldsFromEditions(work.editions ?? []) } };
 }
 
 async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,
   signal: AbortSignal, track: TrackRequest): Promise<WorkResolution> {
+  const searched: CatalogWork[] = [];
   if (canonical) {
-    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track);
+    const isbnMatch = await findRemoteIsbn(api, canonical, signal, track, searched);
     if (isbnMatch) return { kind: 'resolved', work: isbnMatch };
   }
-  return findByTitleAuthor(api, row, signal, track);
+  return findByTitleAuthor(api, row, signal, track, searched);
 }
 
 export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, signal: AbortSignal,

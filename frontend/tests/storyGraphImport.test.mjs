@@ -213,6 +213,39 @@ Same title,Jane Doe,,paperback,read,Yes`);
   assert.equal(batches.length, 1);
   assert.equal(results[0].status, 'needsLookup');
   assert.match(results[0].message, /More than one/);
+  assert.match(results[0].message, /CSV: “Same title” by Jane Doe/);
+  assert.match(results[0].message, /Candidates: “Same title” by Jane Doe; “Same title” by Jane Doe/);
+});
+
+test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+Original title,Jane Doe,B000BAD,paperback,read,Yes
+No results,Jane Doe,B000BAD,paperback,read,Yes`);
+  const { results } = await run(rows, {
+    searchCatalog: async query => query === 'Original title' ? [
+      ...work('a', [], { title: 'Different title', authors: ['Other Author', 'Second Author'] }),
+      ...work('b', [], { title: 'Original title', authors: [] }),
+    ] : [],
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(results.map(result => result.status), ['needsLookup', 'needsLookup']);
+  assert.match(results[0].message, /CSV: “Original title” by Jane Doe/);
+  assert.match(results[0].message, /“Different title” by Other Author, Second Author/);
+  assert.match(results[0].message, /“Original title” by \(missing authors\)/);
+  assert.match(results[1].message, /Candidates: none returned/);
+});
+
+test('retains ISBN-search candidates when title search returns none', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+CSV title,Jane Doe,9780140328721,paperback,read,Yes`);
+  const { results } = await run(rows, {
+    searchCatalog: async query => query === '9780140328721'
+      ? work('isbn-work', [], { title: 'ISBN candidate', authors: ['Other Author'] }) : [],
+    getCatalogEditions: async () => ({ editions: [], nextOffset: null }),
+  });
+  assert.equal(results[0].status, 'needsLookup');
+  assert.match(results[0].message, /CSV: “CSV title” by Jane Doe/);
+  assert.match(results[0].message, /Candidates: “ISBN candidate” by Other Author/);
 });
 
 test('distinguishes provider failure from a genuine unresolved lookup', async () => {
