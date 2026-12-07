@@ -396,11 +396,13 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
   }
   const bulkByRow = new Map(eligible.map(({ index }, resultIndex) => [index, bulk.results[resultIndex]]));
 
-  // Store every result by its input row. This lets progress advance immediately while final callbacks remain ordered.
+  // Publish completed rows immediately while retaining input order for the return value.
   for (const [index, row] of rows.entries()) {
     const entry = prepared[index];
     if (entry.kind === 'invalid') {
-      resultsByIndex.set(index, { title: row.title, isbn: row.isbn, responses: [], status: entry.status, message: entry.message });
+      const result: ImportResult = { title: row.title, isbn: row.isbn, responses: [], status: entry.status, message: entry.message };
+      resultsByIndex.set(index, result);
+      onResult(result);
       continue;
     }
     const local = bulkByRow.get(index);
@@ -408,13 +410,15 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (local.status === 'needsLookup') continue;
     const responses: ImportResponse[] = [{ operation: 'Bulk import row', message: local.message || (isKnownStatus(local.status) ? importStatusLabels[local.status] : 'The bulk import returned an unknown result.'), failed: local.status === 'failed' || !isKnownStatus(local.status) }];
     const status = isKnownStatus(local.status) ? local.status : 'failed';
-    resultsByIndex.set(index, {
+    const result: ImportResult = {
       title: row.title,
       isbn: row.isbn,
       responses,
       status,
       ...(status === 'failed' && !local.message && !isKnownStatus(local.status) ? { message: 'The bulk import returned an unknown result.' } : {}),
-    });
+    };
+    resultsByIndex.set(index, result);
+    onResult(result);
   }
   completed = resultsByIndex.size;
   notify(undefined, undefined, batchResponses);
@@ -472,6 +476,7 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     }
     resultsByIndex.set(index, result);
     completed++;
+    onResult(result);
     notify(book, undefined, responses);
   }
 
@@ -480,6 +485,5 @@ export async function importStoryGraph(rows: StoryGraphRow[], api: LibraryApi, s
     if (!result) throw new Error(`The import did not produce a result for row ${index + 1}.`);
     return result;
   });
-  for (const result of ordered) onResult(result);
   return ordered;
 }

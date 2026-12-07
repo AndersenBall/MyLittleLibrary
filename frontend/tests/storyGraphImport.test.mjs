@@ -30,8 +30,9 @@ async function run(rows, api, signal = new AbortController().signal) {
   const progress = [];
   const output = await importStoryGraph(rows, { bulkImportBooks: defaultBulk, ...api }, signal,
     result => results.push(result), update => progress.push(update));
-  assert.deepEqual(results, output);
-  return { results, progress };
+  assert.equal(results.length, output.length);
+  assert.deepEqual(new Set(results), new Set(output));
+  return { results: output, progress };
 }
 
 test('counts work-based outcomes independently', () => {
@@ -289,18 +290,22 @@ Invalid,Jane Doe,,paperback,read,Maybe`);
   let lookupStarted;
   const started = new Promise(resolve => { lookupStarted = resolve; });
   const seen = [];
-  const importing = run(rows, {
+  const progress = [];
+  const importing = importStoryGraph(rows, {
     bulkImportBooks: async batch => batch.length === 2
       ? { results: [{ status: 'needsLookup' }, { status: 'libraryOnly' }] }
       : { results: [{ status: 'historyOnly' }] },
     searchCatalog: async () => { lookupStarted(); await wait; return work('needs-work', [], { title: 'Needs', authors: ['Jane Doe'] }); },
     getCatalogEditions: never,
-  }).then(value => { seen.push(value); return value; });
-  await lookupStarted;
-  assert.equal(seen.length, 0);
+  }, new AbortController().signal, result => seen.push(result), update => progress.push(update));
+  await started;
+  assert.deepEqual(seen.map(result => result.title), ['Done', 'Invalid']);
+  assert.equal(seen[1].status, 'failed');
+  assert.match(seen[1].message, /Owned/);
   release();
-  const { results, progress } = await importing;
+  const results = await importing;
   assert.ok(progress.some(update => update.completed === 2));
+  assert.deepEqual(seen.map(result => result.title), ['Done', 'Invalid', 'Needs']);
   assert.deepEqual(results.map(result => result.title), ['Needs', 'Done', 'Invalid']);
   assert.deepEqual(results.map(result => result.status), ['historyOnly', 'libraryOnly', 'failed']);
 });
