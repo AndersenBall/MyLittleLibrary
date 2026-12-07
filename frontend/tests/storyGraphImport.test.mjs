@@ -312,7 +312,7 @@ test('finds the first valid cover on a later edition page before saving Triple-D
         calls.push([id, offset, forImport]);
         if (mode === 'unavailable') throw new Error('Offline');
         return offset === 0 ? { editions: [edition('2', { coverUrl: 'https://' })], nextOffset: 25 }
-          : { editions: [edition('3', { coverUrl: 'https://covers.example/first.jpg' }), edition('4', { coverUrl: 'https://covers.example/second.jpg' })], nextOffset: 50 };
+          : { editions: [edition('3', { coverUrl: 'https://covers.example/first.jpg', pageCount: -1 }), edition('4', { coverUrl: 'https://covers.example/second.jpg', pageCount: 312 })], nextOffset: 50 };
       },
       bulkImportBooks: async ([row]) => {
         if (!row.workId) return { results: [{ status: 'needsLookup' }] };
@@ -323,6 +323,7 @@ test('finds the first valid cover on a later edition page before saving Triple-D
     assert.deepEqual(calls, (mode === 'existing' ? [] : mode === 'unavailable' ? [0] : [0, 25]).map(offset => ['OL27713024W', offset, true]));
     assert.equal(writes.length, 1);
     assert.equal(writes[0].coverUrl, mode === 'new' ? 'https://covers.example/first.jpg' : undefined);
+    assert.equal(writes[0].pageCount, mode === 'new' ? 312 : undefined);
     assert.equal(results[0].status, mode === 'existing' ? 'existing' : 'historyOnly');
   }
 });
@@ -339,7 +340,7 @@ test('keeps Wallbanger’s exact ISBN edition but uses a sibling edition cover w
     getCatalogEditions: async (id, offset) => {
       assert.equal(id, 'OL19705364W');
       assert.equal(offset, 0);
-      return { editions: [exact, edition('9781476741185', { coverUrl: 'https://covers.example/wallbanger.jpg' })], nextOffset: null };
+      return { editions: [exact, edition('9781476741185', { coverUrl: 'https://covers.example/wallbanger.jpg', pageCount: 325 })], nextOffset: null };
     },
     bulkImportBooks: async ([row]) => {
       if (!row.workId) return { results: [{ status: 'needsLookup' }] };
@@ -348,6 +349,7 @@ test('keeps Wallbanger’s exact ISBN edition but uses a sibling edition cover w
     },
   });
   assert.equal(results[0].status, 'historyOnly');
+  assert.equal(writes[0].pageCount, 325);
   assert.deepEqual(writes.map(({ workId, editionId, coverUrl }) => ({ workId, editionId, coverUrl })), [
     { workId: 'OL19705364W', editionId: 'OL31050462M', coverUrl: 'https://covers.example/wallbanger.jpg' },
   ]);

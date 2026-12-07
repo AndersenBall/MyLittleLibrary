@@ -68,6 +68,10 @@ public sealed class BulkImportTests
         Assert.NotNull(otherEntry.AddedToLibraryAt);
         Assert.Equal((ReadingState?)ReadingState.ToBeRead, otherEntry.ReadingState);
         Assert.Equal((ReadingState?)ReadingState.Read, Assert.Single(await GetGalleryAsync(api.Client, "library")).ReadingState);
+        using var fallbackReader = api.CreateClient("page fallback reader");
+        Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(fallbackReader, [rows[3]])).Status);
+        Assert.Equal(310, Assert.Single(await GetGalleryAsync(fallbackReader, "library")).PageCount);
+        Assert.Null(Assert.Single(await GetGalleryAsync(api.Client, "library")).PageCount);
         Assert.Empty(api.Catalog.Requests);
     }
 
