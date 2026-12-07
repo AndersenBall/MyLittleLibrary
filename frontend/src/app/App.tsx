@@ -85,6 +85,14 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     setFilters(current => current[key] === filterValue ? current : { ...current, [key]: filterValue });
     setPage(1);
   };
+  const updateRatingFilter = (value: string) => {
+    setFilters(current => ({
+      ...current,
+      minRating: value && value !== 'none' ? Number(value) : undefined,
+      unrated: value === 'none' ? true : undefined,
+    }));
+    setPage(1);
+  };
   // Keep the native picker uncontrolled so Safari's Reset can clear its DOM value.
   // App-level clears remount the field to discard even uncommitted picker edits.
   const clearDate = (key: (typeof dateFilters)[number][0]) => {
@@ -117,7 +125,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
           onInput={event => updateFilter(key, event.currentTarget.value)} onChange={event => updateFilter(key, event.currentTarget.value)} />
       </div>)}
       <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-      <label>Minimum stars<select value={filters.minRating?.toString() ?? ''} onChange={event => updateFilter('minRating', event.target.value)}><option value="">Any rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+</option>)}</select></label>
+      <label>Rating<select value={filters.unrated ? 'none' : filters.minRating?.toString() ?? ''} onChange={event => updateRatingFilter(event.target.value)}><option value="">Any rating</option><option value="none">No rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+ stars</option>)}</select></label>
       <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>
     </div>
     {filterError && <p className="status-panel error" role="alert">{filterError}</p>}

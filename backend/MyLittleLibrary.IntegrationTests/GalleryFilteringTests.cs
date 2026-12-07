@@ -55,6 +55,7 @@ public sealed class GalleryFilteringTests
             ("state=CurrentlyReading", ["OL4W"]), ("state=DidNotFinish", ["OL5W"]),
             ("startedFrom=2026-03-01", ["OL4W"]), ("finishedTo=2026-01-31", ["OL1W"]),
             ("minRating=4.5", ["OL1W", "OL2W"]), ("minRating=5", ["OL2W"]),
+            ("unrated=true", ["OL5W", "OL4W", "OL3W"]),
             ("format=Audiobook", ["OL5W", "OL1W"])
         })
             Assert.Equal(expected, (await GetPageAsync(api.Client, "history&" + filter)).Items.Select(x => x.WorkId));
