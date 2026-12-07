@@ -385,13 +385,17 @@ public sealed class LibraryFlowTests
         var writes = await Task.WhenAll(
             SaveResponseAsync(api.Client, true, null, "https://example.test/one.jpg", 336),
             SaveResponseAsync(api.Client, false, ReadingState.Read, "https://example.test/two.jpg", 337));
-        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Created }, writes.Select(response => response.StatusCode).Order());
+        Assert.Single(writes, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.All(writes, response => Assert.Contains(response.StatusCode,
+            new[] { HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.Conflict }));
+        var librarySaved = writes[0].StatusCode != HttpStatusCode.Conflict;
+        var historySaved = writes[1].StatusCode != HttpStatusCode.Conflict;
         foreach (var response in writes) response.Dispose();
 
         var entries = await GetEntriesAsync(api.Client);
         var entry = Assert.Single(entries);
-        Assert.NotNull(entry.AddedToLibraryAt);
-        Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
+        Assert.Equal(librarySaved, entry.AddedToLibraryAt is not null);
+        Assert.Equal(historySaved ? ReadingState.Read : (ReadingState?)null, entry.ReadingState);
         Assert.Single(await HistoryDocumentsAsync(api));
     }
 

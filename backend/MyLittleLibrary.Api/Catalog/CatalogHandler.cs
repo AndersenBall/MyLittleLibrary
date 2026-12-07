@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Raven.Client.Documents;
+using Raven.Client.Documents.Session;
 
 public static class CatalogHandler
 {
@@ -15,7 +16,7 @@ public static class CatalogHandler
         var isbn = Isbn.Normalize(query);
         try
         {
-            works = isbn is not null ? await CatalogLookup.FindByIsbnAsync(isbn, store, ct) : [];
+            works = isbn is not null ? await FindByIsbnAsync(isbn, store, ct) : [];
             if (works.Length == 0)
             {
                 var hits = await catalog.SearchAsync(query, isbn, ct);
@@ -29,7 +30,7 @@ public static class CatalogHandler
         }
 
         if (works.Length == 0) return TypedResults.Ok(Array.Empty<CatalogWork>());
-        if (isbn is null) works = await CatalogLookup.UseStoredEditionsAsync(works, store, ct);
+        if (isbn is null) works = await UseStoredEditionsAsync(works, store, ct);
 
         var states = await ReadingHistoryEntry.LoadWorkStatesAsync(works.Select(work => work.WorkId),
             LibraryAuthentication.OwnerKey(user), store, ct);
@@ -66,5 +67,114 @@ public static class CatalogHandler
             InLibrary = state.InLibrary,
             ReadingState = state.State
         });
+    }
+
+    private static async Task<CatalogSearchHit[]> UseStoredEditionsAsync(CatalogSearchHit[] works, IDocumentStore store, CancellationToken ct)
+    {
+        using var session = store.OpenAsyncSession();
+        var storedWorks = await session.LoadAsync<LibraryBook>(works.Select(work => LibraryBook.DocumentId(work.WorkId)).Distinct(), ct);
+        var storedIds = storedWorks.Values.OfType<LibraryBook>().Select(work => work.WorkId).ToHashSet(StringComparer.Ordinal);
+        if (storedIds.Count == 0) return works;
+
+        var editions = await LibraryEdition.LoadForWorksAsync(session, storedIds, ct);
+        var byWork = editions.ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
+        return works.Select(work => storedIds.Contains(work.WorkId)
+            ? work with { Editions = byWork[work.WorkId].ToArray(), UsesStoredEditions = true }
+            : work).ToArray();
+    }
+
+    private static async Task<CatalogSearchHit[]> FindByIsbnAsync(string isbn, IDocumentStore store, CancellationToken ct)
+    {
+        using var session = store.OpenAsyncSession();
+        var editions = await LibraryEdition.LoadByIsbnsAsync(session, [isbn], ct);
+        if (editions.Count == 0) return [];
+        var byWork = editions.GroupBy(edition => edition.WorkId, StringComparer.Ordinal).ToArray();
+        var works = await session.LoadAsync<LibraryBook>(byWork.Select(group => LibraryBook.DocumentId(group.Key)), ct);
+        return byWork.Select(group =>
+        {
+            if (works.GetValueOrDefault(LibraryBook.DocumentId(group.Key)) is not { } work) return null;
+            return new CatalogSearchHit(work.WorkId, work.Title, work.Authors, work.FirstPublicationYear,
+                group.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).Select(edition => edition.ToSuggestion()).ToArray());
+        }).OfType<CatalogSearchHit>().OrderBy(work => work.Title, StringComparer.OrdinalIgnoreCase).ThenBy(work => work.WorkId, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static async Task<LibraryBook> StageAsync(IAsyncDocumentSession session, LibraryBook? work, string workId, string? editionId, OpenLibraryClient openLibrary, CancellationToken ct)
+    {
+        var workCreated = work is null;
+        try
+        {
+            if (work is null)
+            {
+                var metadata = await openLibrary.FetchWorkMetadataAsync(workId, ct)
+                    ?? throw new BookWriteException("Open Library could not find this work.", 404);
+                work = new LibraryBook
+                {
+                    WorkId = metadata.WorkId,
+                    Title = metadata.Title,
+                    Authors = metadata.Authors,
+                    Subjects = metadata.Subjects,
+                    Series = metadata.Series,
+                    FirstPublicationYear = metadata.FirstPublicationYear,
+                    Description = metadata.Description
+                };
+                await session.StoreAsync(work, string.Empty, LibraryBook.DocumentId(work.WorkId), ct);
+            }
+
+            var selectedId = editionId is null ? null : LibraryEdition.DocumentId(editionId);
+            var selectedInImport = false;
+            if (workCreated || !work.EditionsImported)
+            {
+                var importedEditions = await openLibrary.FetchAllEditionsAsync(workId, ct);
+                var documentIds = importedEditions.Keys.Select(LibraryEdition.DocumentId).ToArray();
+                var existing = await session.LoadAsync<LibraryEdition>(documentIds, ct);
+                foreach (var (providerId, edition) in importedEditions)
+                {
+                    var id = LibraryEdition.DocumentId(providerId);
+                    if (existing[id] is not { } savedEdition)
+                        await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(edition), workId), string.Empty, id, ct);
+                    else if (savedEdition.WorkId != workId)
+                        throw new BookWriteException("An Open Library edition is already stored for a different work.", 409);
+                }
+                selectedInImport = editionId is not null && importedEditions.ContainsKey(editionId);
+                work.EditionsImported = true;
+            }
+
+            if (selectedId is not null && editionId is not null && !selectedInImport)
+            {
+                var edition = await session.LoadAsync<LibraryEdition>(selectedId, ct);
+                if (edition is not null && edition.WorkId != workId)
+                    throw new BookWriteException("This edition does not belong to the selected work.", 404);
+                if (edition is null)
+                {
+                    // A selected edition can be newer than the work's cached edition list.
+                    var importedEdition = await openLibrary.FetchEditionAsync(workId, editionId, ct)
+                        ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
+                    await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(importedEdition), workId), string.Empty, selectedId, ct);
+                }
+            }
+
+            return work;
+        }
+        catch (CatalogUnavailableException ex)
+        {
+            throw new BookWriteException(ex.Message, 503);
+        }
+    }
+
+    internal static async Task EnrichGenresAsync(string workId, IDocumentStore store, OpenLibraryClient openLibrary, ILogger logger)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            var genres = await openLibrary.FetchGenresAsync(workId, timeout.Token);
+            if (genres is null) return;
+            using var session = store.OpenAsyncSession();
+            session.Advanced.Patch<LibraryBook, string[]?>(LibraryBook.DocumentId(workId), book => book.Genres, genres);
+            await session.SaveChangesAsync(timeout.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not enrich genres for {WorkId}", workId);
+        }
     }
 }
