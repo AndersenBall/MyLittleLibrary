@@ -290,6 +290,10 @@ function normalizeText(value: string) {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+function withoutLeadingArticle(title: string) {
+  return title.replace(/^(?:the|an?)\s+(?=\S)/i, '');
+}
+
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
   const candidateNames = new Set(candidate.map(normalizeName).filter(Boolean));
@@ -342,11 +346,17 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   if (!row.title.trim() || !row.authors.length) {
     return unresolved('A title and author are required when no work matches the ISBN.');
   }
-  const works = await track('Catalog title/author search', status => api.searchCatalog({ title: row.title.trim(), author: row.authors[0] }, signal, status),
-    data => `Works returned: ${data.length}.`);
-  searched.push(...works);
-  const title = normalizeText(row.title);
-  const work = works.find(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
+  const fullTitle = row.title.trim();
+  const shortTitle = withoutLeadingArticle(fullTitle);
+  const title = withoutLeadingArticle(normalizeText(fullTitle));
+  async function search(titleQuery: string, operation: string) {
+    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author: row.authors[0] }, signal, status),
+      data => `Works returned: ${data.length}.`);
+    searched.push(...works);
+    return works.find(work => withoutLeadingArticle(normalizeText(work.title)) === title && compatibleAuthor(row.authors, work.authors));
+  }
+  const work = await search(fullTitle, 'Catalog title/author search') ??
+    (shortTitle !== fullTitle ? await search(shortTitle, 'Catalog title/author retry without leading article') : undefined);
   if (!work) return unresolved('No catalog work matched the exact title and author.');
   const editions = work.editions ?? [];
   const suggestions = fieldsFromEditions(editions);

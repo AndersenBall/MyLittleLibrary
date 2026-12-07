@@ -244,6 +244,28 @@ test('finds Wellness by structured title and author after an ISBN miss, or witho
   }
 });
 
+test('retries once without a leading article only if the full search has no valid match', async () => {
+  for (const [title, short, matchOnFirst, expected] of [
+    ['The Orchard', 'Orchard', false, 'historyOnly'],
+    ['a Grove', 'Grove', false, 'historyOnly'],
+    ['AN Island', 'Island', true, 'historyOnly'],
+    ['Another Island', 'Another Island', false, 'needsLookup'],
+  ]) {
+    const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\n${title},Jane Doe,,paperback,read,No`);
+    const queries = [];
+    const { results } = await run(rows, {
+      searchCatalog: async query => {
+        queries.push(query);
+        return work('OL123W', [], { title: short, authors: [matchOnFirst || queries.length === 2 ? 'Jane Doe' : 'Other Author'] });
+      },
+      bulkImportBooks: async batch => ({ results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] }),
+      getCatalogEditions: never,
+    });
+    assert.deepEqual(queries, (matchOnFirst || title === short ? [title] : [title, short]).map(title => ({ title, author: 'Jane Doe' })));
+    assert.equal(results[0].status, expected);
+  }
+});
+
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Original title,Jane Doe,B000BAD,paperback,read,Yes
