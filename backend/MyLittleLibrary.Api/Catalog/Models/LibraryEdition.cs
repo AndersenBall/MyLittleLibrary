@@ -21,6 +21,7 @@ public sealed class LibraryEdition
     public required string[] Isbn13 { get; init; }
     public string? CoverUrl { get; init; }
     public string? Description { get; init; }
+    public string[]? LanguageCodes { get; init; }
 
     public static string DocumentId(string editionId) => "LibraryEditions/" + editionId;
     public static bool IsValidEditionId(string editionId) => Regex.IsMatch(editionId, "\\AOL[0-9]{1,15}M\\z", RegexOptions.CultureInvariant);
@@ -49,20 +50,25 @@ public sealed class LibraryEdition
         return query.CloseSubclause().WaitForNonStaleResults(TimeSpan.FromSeconds(10)).Take(int.MaxValue).ToListAsync(ct);
     }
 
-    public static LibraryEdition From(CatalogEdition edition, string workId) => new()
+    internal static LibraryEdition From(OpenLibraryEdition source, string workId)
     {
-        EditionId = edition.EditionId,
-        WorkId = workId,
-        Title = edition.Title,
-        Format = edition.Format,
-        Publishers = edition.Publishers,
-        PublicationDate = edition.PublicationDate,
-        PageCount = edition.PageCount,
-        Isbn10 = edition.Isbn10,
-        Isbn13 = edition.Isbn13,
-        CoverUrl = edition.CoverUrl,
-        Description = edition.Description
-    };
+        var edition = CatalogEdition.From(source);
+        return new()
+        {
+            EditionId = edition.EditionId,
+            WorkId = workId,
+            Title = edition.Title,
+            Format = edition.Format,
+            Publishers = edition.Publishers,
+            PublicationDate = edition.PublicationDate,
+            PageCount = edition.PageCount,
+            Isbn10 = edition.Isbn10,
+            Isbn13 = edition.Isbn13,
+            CoverUrl = edition.CoverUrl,
+            Description = edition.Description,
+            LanguageCodes = source.LanguageCodes
+        };
+    }
 }
 
 internal sealed class LibraryEditionsByWork : AbstractIndexCreationTask<LibraryEdition>

@@ -21,11 +21,11 @@ public static class CatalogHandler
         var isbn = structured ? null : Isbn.Normalize(query);
         try
         {
-            works = isbn is not null ? await FindByIsbnAsync(isbn, store, ct) : [];
+            works = isbn is not null ? await FindByIsbnAsync(isbn, englishOnly, store, ct) : [];
             if (works.Length == 0)
             {
-                var hits = structured ? await catalog.SearchByTitleAuthorAsync(title!, author!, englishOnly ?? true, ct)
-                    : await catalog.SearchAsync(query!, isbn, englishOnly ?? true, ct);
+                var hits = structured ? await catalog.SearchByTitleAuthorAsync(title!, author!, englishOnly, ct)
+                    : await catalog.SearchAsync(query!, isbn, englishOnly, ct);
                 works = hits.Select(hit => new CatalogSearchHit(hit.Work.WorkId, hit.Work.Title, hit.Work.Authors,
                     hit.Work.FirstPublicationYear, hit.Editions.Select(CatalogEdition.From).ToArray())).ToArray();
             }
@@ -36,7 +36,7 @@ public static class CatalogHandler
         }
 
         if (works.Length == 0) return TypedResults.Ok(Array.Empty<CatalogWork>());
-        if (!structured && isbn is null) works = await UseStoredEditionsAsync(works, store, ct);
+        if (!structured && isbn is null) works = await UseStoredEditionsAsync(works, englishOnly, store, ct);
 
         var states = await ReadingHistoryEntry.LoadWorkStatesAsync(works.Select(work => work.WorkId),
             LibraryAuthentication.OwnerKey(user), store, ct);
@@ -60,7 +60,7 @@ public static class CatalogHandler
             return TypedResults.Problem("A valid Open Library work ID is required.", statusCode: 400);
 
         (OpenLibraryEdition[] Editions, int? NextOffset)? page;
-        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, englishOnly ?? true, ct); }
+        try { page = await catalog.BrowseEditionPageAsync(workId, offset ?? 0, englishOnly, ct); }
         catch (CatalogUnavailableException ex)
         {
             return TypedResults.Problem(title: ex.Message, statusCode: 503);
@@ -75,7 +75,7 @@ public static class CatalogHandler
         });
     }
 
-    private static async Task<CatalogSearchHit[]> UseStoredEditionsAsync(CatalogSearchHit[] works, IDocumentStore store, CancellationToken ct)
+    private static async Task<CatalogSearchHit[]> UseStoredEditionsAsync(CatalogSearchHit[] works, bool? englishOnly, IDocumentStore store, CancellationToken ct)
     {
         using var session = store.OpenAsyncSession();
         var storedWorks = await session.LoadAsync<LibraryBook>(works.Select(work => LibraryBook.DocumentId(work.WorkId)).Distinct(), ct);
@@ -83,13 +83,14 @@ public static class CatalogHandler
         if (storedIds.Count == 0) return works;
 
         var editions = await LibraryEdition.LoadForWorksAsync(session, storedIds, ct);
-        var byWork = editions.ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
+        var byWork = editions.Where(edition => CatalogEditionLanguage.Matches(edition.LanguageCodes, englishOnly))
+            .ToLookup(edition => edition.WorkId, edition => edition.ToSuggestion(), StringComparer.Ordinal);
         return works.Select(work => storedIds.Contains(work.WorkId)
             ? work with { Editions = byWork[work.WorkId].ToArray(), UsesStoredEditions = true }
             : work).ToArray();
     }
 
-    private static async Task<CatalogSearchHit[]> FindByIsbnAsync(string isbn, IDocumentStore store, CancellationToken ct)
+    private static async Task<CatalogSearchHit[]> FindByIsbnAsync(string isbn, bool? englishOnly, IDocumentStore store, CancellationToken ct)
     {
         using var session = store.OpenAsyncSession();
         var editions = await LibraryEdition.LoadByIsbnsAsync(session, [isbn], ct);
@@ -100,7 +101,8 @@ public static class CatalogHandler
         {
             if (works.GetValueOrDefault(LibraryBook.DocumentId(group.Key)) is not { } work) return null;
             return new CatalogSearchHit(work.WorkId, work.Title, work.Authors, work.FirstPublicationYear,
-                group.OrderBy(edition => edition.EditionId, StringComparer.Ordinal).Select(edition => edition.ToSuggestion()).ToArray());
+                group.Where(edition => CatalogEditionLanguage.Matches(edition.LanguageCodes, englishOnly))
+                    .OrderBy(edition => edition.EditionId, StringComparer.Ordinal).Select(edition => edition.ToSuggestion()).ToArray());
         }).OfType<CatalogSearchHit>().OrderBy(work => work.Title, StringComparer.OrdinalIgnoreCase).ThenBy(work => work.WorkId, StringComparer.Ordinal).ToArray();
     }
 
@@ -137,7 +139,7 @@ public static class CatalogHandler
                 {
                     var id = LibraryEdition.DocumentId(providerId);
                     if (existing[id] is not { } savedEdition)
-                        await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(edition), workId), string.Empty, id, ct);
+                        await session.StoreAsync(LibraryEdition.From(edition, workId), string.Empty, id, ct);
                     else if (savedEdition.WorkId != workId)
                         throw new BookWriteException("An Open Library edition is already stored for a different work.", 409);
                 }
@@ -155,7 +157,7 @@ public static class CatalogHandler
                     // A selected edition can be newer than the work's cached edition list.
                     var importedEdition = await openLibrary.FetchEditionAsync(workId, editionId, ct)
                         ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
-                    await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(importedEdition), workId), string.Empty, selectedId, ct);
+                    await session.StoreAsync(LibraryEdition.From(importedEdition, workId), string.Empty, selectedId, ct);
                 }
             }
 

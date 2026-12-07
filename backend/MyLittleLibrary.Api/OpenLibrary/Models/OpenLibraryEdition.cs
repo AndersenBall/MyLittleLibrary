@@ -9,4 +9,5 @@ internal sealed record OpenLibraryEdition(
     string[] Isbn13,
     string? CoverUrl,
     string EditionUrl,
-    string? Description);
+    string? Description,
+    string[] LanguageCodes);

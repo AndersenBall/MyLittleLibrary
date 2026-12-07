@@ -244,11 +244,11 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
     private HttpResponseMessage Search(Uri uri)
     {
         var query = QueryHelpers.ParseQuery(uri.Query);
-        Assert.Equal(3, query.Count);
         var search = Assert.IsType<string>(Assert.Single(query["q"]));
         var fields = Assert.IsType<string>(Assert.Single(query["fields"]));
         if (search is "key:/works/OL10000W" or "key:/works/OL999W")
         {
+            Assert.Equal(3, query.Count);
             Assert.Equal("1", Assert.Single(query["limit"]));
             Assert.Equal(WorkMetadataFields.Split(',').Order(StringComparer.Ordinal), fields.Split(',').Order(StringComparer.Ordinal));
             return search == "key:/works/OL999W" ? Json("""{ "docs": [] }""") : Json("""
@@ -268,8 +268,9 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
                 ? Json("""{ "docs": [{ "key": "/works/OL82548W", "title": "Harry Potter and the Order of the Phoenix", "author_name": ["J. K. Rowling"], "editions": { "docs": [{ "key": "/books/OL27676155M", "isbn": ["9781907545122"] }] } }] }""")
                 : Json("""{ "docs": [{ "key": "/works/OL44656847W", "title": "sin bin", "author_name": ["Chelsea Curto"] }] }""");
         }
-        Assert.EndsWith(" language:eng", search, StringComparison.Ordinal);
-        Assert.Equal(expected, search[..^" language:eng".Length]);
+        Assert.Equal(4, query.Count);
+        Assert.Equal("en", Assert.Single(query["lang"]));
+        Assert.Equal(expected, search);
         if (FailSearches) throw new HttpRequestException("Simulated Open Library outage.");
         if (expected == "title:\"Wellness\" author:\"Nathan Hill\"")
             return Json("""{ "docs": [{ "key": "/works/OL34275257W", "title": "Wellness", "author_name": ["Nathan Hill"] }] }""");
@@ -281,8 +282,10 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
           "editions": { "docs": [
             { "key": "/books/OL100001M", "title": "The Hobbit", "language": ["eng"], "isbn": ["054792822X", "9780547928227"],
               "publisher": ["Mariner Books"], "publish_date": ["2012"], "cover_i": 1234{{format}} },
-            { "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "language": ["/languages/eng"], "format": ["Ebook"] },
-            { "key": "/books/OL100004M", "title": "The Hobbit (French)", "language": ["fre"] }
+            { "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "language": ["fre", "/languages/eng"], "format": ["Ebook"] },
+            { "key": "/books/OL100008M", "title": "The Hobbit (paperback)" },
+            { "key": "/books/OL100009M", "title": "The Hobbit (unknown language)", "language": ["und"] },
+            { "key": "/books/OL100004M", "title": "The Hobbit (French)", "language": ["fre", "und"] }
           ] }
         }, {
           "key": "/works/OL10001W", "title": "French-only work", "editions": { "docs": [
@@ -317,6 +320,7 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
                     "OL100002M" => """{ "key": "/books/OL100002M", "title": "The Hobbit (illustrated)", "languages": [{ "key": "/languages/fre" }, { "key": "/languages/eng" }], "publish_date": "May 2015", "number_of_pages": 352, "description": "An illustrated description.", "physical_format": "Ebook" }""",
                     "OL100006M" => """{ "key": "/books/OL100006M", "title": "The Hobbit (special edition)", "languages": [{ "key": "/languages/eng" }] }""",
                     "OL100007M" => """{ "key": "/books/OL100007M", "title": "The Hobbit (collectors edition)", "languages": [{ "key": "/languages/eng" }] }""",
+                    "OL100009M" => """{ "key": "/books/OL100009M", "title": "The Hobbit (unknown language)", "languages": [{ "key": "/languages/und" }] }""",
                     "OL100004M" or "OL100005M" => $$"""{ "key": "/books/{{id}}", "title": "The Hobbit (French)", "languages": [{ "key": "/languages/fre" }] }""",
                     _ => $$"""{ "key": "/books/{{id}}", "title": "The Hobbit (paperback)" }"""
                 }));

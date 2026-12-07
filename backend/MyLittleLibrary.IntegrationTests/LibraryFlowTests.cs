@@ -20,10 +20,10 @@ public sealed class LibraryFlowTests
     [Theory]
     [InlineData(Title)]
     [InlineData(Author)]
-    public async Task TextSearchReturnsAllStoredOptionsByExactWorkIdForAnotherReader(string query)
+    public async Task TextSearchFiltersStoredEditionsByExactWorkIdForAnotherReader(string query)
     {
         await using var api = new ApiScenario(query);
-        api.Catalog.EditionPages = [[EditionId], ["OL100004M"]];
+        api.Catalog.EditionPages = [[EditionId], ["OL100002M", "OL100004M", "OL100008M", "OL100009M"]];
         await SaveAsync(api.Client, inLibrary: true, state: null, coverUrl: "https://example.test/personal.jpg", pageCount: 999);
         using (var seed = api.Store.OpenAsyncSession())
         {
@@ -35,6 +35,10 @@ public sealed class LibraryFlowTests
             {
                 WorkId = "OL654W", EditionId = "OL654M", Title = Title, Publishers = [], Isbn10 = [], Isbn13 = [], PageCount = 654
             }, LibraryEdition.DocumentId("OL654M"), Ct);
+            await seed.StoreAsync(new LibraryEdition
+            {
+                WorkId = WorkId, EditionId = "OL100010M", Title = Title, Publishers = [], Isbn10 = [], Isbn13 = []
+            }, LibraryEdition.DocumentId("OL100010M"), Ct);
             await seed.SaveChangesAsync(Ct);
         }
         var before = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
@@ -46,7 +50,7 @@ public sealed class LibraryFlowTests
         Assert.False(cached.GetProperty("inLibrary").GetBoolean());
         Assert.Equal(JsonValueKind.Null, cached.GetProperty("readingState").ValueKind);
         var editions = cached.GetProperty("editions").EnumerateArray().ToArray();
-        Assert.Equal([EditionId, "OL100004M"], editions.Select(edition => edition.GetProperty("editionId").GetString()));
+        Assert.Equal([EditionId, "OL100002M", "OL100008M", "OL100009M", "OL100010M"], editions.Select(edition => edition.GetProperty("editionId").GetString()));
         Assert.Equal(300, editions[0].GetProperty("pageCount").GetInt32());
         Assert.Equal("https://covers.openlibrary.org/b/id/1234-M.jpg?default=false", editions[0].GetProperty("coverUrl").GetString());
         Assert.Equal(Isbn, editions[0].GetProperty("isbn13")[0].GetString());
@@ -71,17 +75,47 @@ public sealed class LibraryFlowTests
         Assert.Equal(0, await DocumentCountAsync(api));
     }
 
-    [Fact]
-    public async Task ImportIsbnSearchRetainsExactEditionWithoutLanguageMetadata()
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("&englishOnly=false", false)]
+    public async Task IsbnSearchRetainsExactEditionWithoutLanguageMetadata(string filter, bool prefersEnglish)
     {
         await using var api = new ApiScenario("isbn:9781907545122");
-        var results = await GetJsonAsync(api.Client, "/api/catalog/search?q=9781907545122&englishOnly=false");
+        var results = await GetJsonAsync(api.Client, "/api/catalog/search?q=9781907545122" + filter);
         var work = Assert.Single(results.EnumerateArray());
         Assert.Equal("OL82548W", work.GetProperty("workId").GetString());
         var edition = Assert.Single(work.GetProperty("editions").EnumerateArray());
         Assert.Equal("OL27676155M", edition.GetProperty("editionId").GetString());
         Assert.Equal("9781907545122", edition.GetProperty("isbn13")[0].GetString());
-        Assert.Single(api.Catalog.Requests);
+        var request = Assert.Single(api.Catalog.Requests);
+        Assert.Equal(prefersEnglish, request.Query.Contains("&lang=en", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CachedIsbnSearchHidesOnlyForeignEditionsByDefault()
+    {
+        await using var api = new ApiScenario();
+        await SeedWorkAsync(api);
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            await seed.StoreAsync(new LibraryEdition
+            {
+                WorkId = WorkId, EditionId = EditionId, Title = Title, Publishers = [], Isbn10 = [], Isbn13 = [Isbn]
+            }, LibraryEdition.DocumentId(EditionId), Ct);
+            await seed.StoreAsync(new LibraryEdition
+            {
+                WorkId = WorkId, EditionId = "OL100010M", Title = Title, Publishers = [], Isbn10 = [], Isbn13 = [Isbn], LanguageCodes = ["fre"]
+            }, LibraryEdition.DocumentId("OL100010M"), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        var path = $"/api/catalog/search?q={Isbn}";
+        var filtered = Assert.Single((await GetJsonAsync(api.Client, path)).EnumerateArray());
+        Assert.Equal(EditionId, Assert.Single(filtered.GetProperty("editions").EnumerateArray()).GetProperty("editionId").GetString());
+        var unrestricted = Assert.Single((await GetJsonAsync(api.Client, path + "&englishOnly=false")).EnumerateArray());
+        Assert.Equal([EditionId, "OL100010M"], unrestricted.GetProperty("editions").EnumerateArray()
+            .Select(edition => edition.GetProperty("editionId").GetString()));
+        Assert.Empty(api.Catalog.Requests);
     }
 
     [Fact]
@@ -89,14 +123,15 @@ public sealed class LibraryFlowTests
     {
         const string query = "title:\"Sin Bin\" author:\"Chelsea Curto\"";
         const string path = "/api/catalog/search?title=Sin%20Bin&author=Chelsea%20Curto";
-        await using var api = new ApiScenario(query + " language:eng", query + " language:eng", query);
-        Assert.Empty((await GetJsonAsync(api.Client, path)).EnumerateArray());
-        Assert.Single(api.Catalog.Requests);
+        await using var api = new ApiScenario(query, query + " language:eng", query);
+        Assert.Single((await GetJsonAsync(api.Client, path)).EnumerateArray());
+        Assert.Contains("&lang=en", Assert.Single(api.Catalog.Requests).Query, StringComparison.Ordinal);
         Assert.Empty((await GetJsonAsync(api.Client, path + "&englishOnly=true")).EnumerateArray());
         Assert.Equal(2, api.Catalog.Requests.Count);
         var work = Assert.Single((await GetJsonAsync(api.Client, path + "&englishOnly=false")).EnumerateArray());
         Assert.Equal("OL44656847W", work.GetProperty("workId").GetString());
         Assert.Equal(3, api.Catalog.Requests.Count);
+        Assert.DoesNotContain("&lang=", api.Catalog.Requests.Last().Query, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -128,7 +163,8 @@ public sealed class LibraryFlowTests
         var results = await GetJsonAsync(api.Client, $"/api/catalog/search?q={Uri.EscapeDataString($" {Title} ")}");
         var work = Assert.Single(results.EnumerateArray(), result => result.GetProperty("workId").GetString() == WorkId);
         Assert.False(work.GetProperty("usesStoredEditions").GetBoolean());
-        Assert.Equal(2, work.GetProperty("editions").GetArrayLength());
+        Assert.Equal([EditionId, "OL100002M", "OL100008M", "OL100009M"], work.GetProperty("editions").EnumerateArray()
+            .Select(edition => edition.GetProperty("editionId").GetString()));
         var page = await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions");
         Assert.Equal(1, page.GetProperty("nextOffset").GetInt32());
         Assert.Equal(300, Assert.Single(page.GetProperty("editions").EnumerateArray()).GetProperty("pageCount").GetInt32());
@@ -443,7 +479,7 @@ public sealed class LibraryFlowTests
     public async Task CatalogBrowsePaginatesByProviderOffsetAndReturnsWorkMembershipFlags()
     {
         await using var api = new ApiScenario();
-        api.Catalog.EditionPages = [[EditionId, "OL100004M"], ["OL100005M"], ["OL100002M"]];
+        api.Catalog.EditionPages = [[EditionId, "OL100004M"], ["OL100005M"], ["OL100002M", "OL100008M", "OL100009M"]];
         await SeedWorkAsync(api);
         await SaveAsync(api.Client, true, null);
         await SaveAsync(api.Client, false, ReadingState.Read, expected: HttpStatusCode.OK);
@@ -460,7 +496,8 @@ public sealed class LibraryFlowTests
         Assert.Empty(second.GetProperty("editions").EnumerateArray());
         Assert.Equal(3, second.GetProperty("nextOffset").GetInt32());
         var third = await GetJsonAsync(api.Client, $"/api/catalog/works/{WorkId}/editions?offset=3");
-        Assert.Equal("OL100002M", third.GetProperty("editions")[0].GetProperty("editionId").GetString());
+        Assert.Equal(["OL100002M", "OL100008M", "OL100009M"], third.GetProperty("editions").EnumerateArray()
+            .Select(edition => edition.GetProperty("editionId").GetString()));
         Assert.True(third.GetProperty("inLibrary").GetBoolean());
         Assert.Equal("Read", third.GetProperty("readingState").GetString());
         Assert.Equal(JsonValueKind.Null, third.GetProperty("nextOffset").ValueKind);
@@ -496,7 +533,8 @@ public sealed class LibraryFlowTests
         var first = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions");
         Assert.Equal(1, first.GetProperty("nextOffset").GetInt32());
         var second = await GetJsonAsync(client, $"/api/catalog/works/{WorkId}/editions?offset=1");
-        Assert.Equal("OL100002M", Assert.Single(second.GetProperty("editions").EnumerateArray()).GetProperty("editionId").GetString());
+        Assert.Equal(["OL100002M", "OL100008M"], second.GetProperty("editions").EnumerateArray()
+            .Select(edition => edition.GetProperty("editionId").GetString()));
         var after = await api.Store.Maintenance.SendAsync(new GetStatisticsOperation(), Ct);
         Assert.Equal(0, after.CountOfDocuments);
         Assert.Equal(before.Indexes.Select(index => index.Name).Order(), after.Indexes.Select(index => index.Name).Order());
