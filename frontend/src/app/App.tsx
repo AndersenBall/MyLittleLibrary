@@ -19,11 +19,6 @@ const dateFilters = [
 ] as const;
 type FilterState = Omit<GalleryQuery, 'view' | 'page' | 'pageSize'>;
 
-function isCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
 
 function routeFromLocation(): Route { return routeForPath(window.location.pathname); }
 
@@ -53,6 +48,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
   const [pageRevision, refreshPage] = useReducer((revision: number) => revision + 1, 0);
   const [filters, setFilters] = useState<FilterState>({});
+  const [dateRevisions, setDateRevisions] = useState<Partial<Record<(typeof dateFilters)[number][0], number>>>({});
 
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -61,11 +57,9 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const collection: BookCollection = readingHistory ? 'reading history' : 'library';
   const view = readingHistory ? 'history' : 'library';
   const hasFilters = Object.values(filters).some(Boolean);
-  const invalidDate = dateFilters.some(([key]) => filters[key] && !isCalendarDate(filters[key]));
-  const invalidRange = (filters.startedFrom ?? '') > (filters.startedTo ?? '9999-12-31') ||
-    (filters.finishedFrom ?? '') > (filters.finishedTo ?? '9999-12-31');
-  const filterError = invalidDate ? 'Enter a valid date as YYYY-MM-DD or clear the field.' :
-    invalidRange ? 'The end of each date range must be on or after its start.' : null;
+  const invalidRange = (filters.startedFrom && filters.startedTo && filters.startedFrom > filters.startedTo) ||
+    (filters.finishedFrom && filters.finishedTo && filters.finishedFrom > filters.finishedTo);
+  const filterError = invalidRange ? 'The end of each date range must be on or after its start.' : null;
   const lastPage = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   useEffect(() => {
@@ -88,8 +82,19 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     void api.getStats(controller.signal).then(data => { if (!controller.signal.aborted) setStats(data); }).catch(() => { if (!controller.signal.aborted) setStats('error'); });
     return () => controller.abort();
   }, [api, statsRevision]);
-  const updateFilter = (key: keyof FilterState, value: string) => { setFilters(current => ({ ...current, [key]: key === 'minRating' ? (value ? Number(value) : undefined) : (value || undefined) })); setPage(1); };
+  const updateFilter = (key: keyof FilterState, value: string) => {
+    const filterValue = value ? key === 'minRating' ? Number(value) : value : undefined;
+    setFilters(current => current[key] === filterValue ? current : { ...current, [key]: filterValue });
+    setPage(1);
+  };
+  // Keep the native picker uncontrolled so Safari's Reset can clear its DOM value.
+  // App-level clears remount the field to discard even uncommitted picker edits.
+  const clearDate = (key: (typeof dateFilters)[number][0]) => {
+    setDateRevisions(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
+    updateFilter(key, '');
+  };
   const clearFilters = () => {
+    setDateRevisions(current => Object.fromEntries(dateFilters.map(([key]) => [key, (current[key] ?? 0) + 1])));
     setFilters({});
     setPage(1);
   };
@@ -109,9 +114,9 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
       <label>Status<select value={filters.state ?? ''} onChange={event => updateFilter('state', event.target.value)}><option value="">All statuses</option>{states.map(value => <option key={value} value={value}>{readingStateLabels[value]}</option>)}</select></label>
       {dateFilters.map(([key, label]) => <div key={key} className="gallery-date-filter">
         <label htmlFor={`gallery-${key}`}>{label}</label>
-        <button className="gallery-clear-date" type="button" aria-label={`Clear ${label.toLowerCase()} date`} onClick={() => updateFilter(key, '')}>Clear</button>
-        <input id={`gallery-${key}`} type="text" placeholder="YYYY-MM-DD" maxLength={10} value={filters[key] ?? ''}
-          aria-invalid={Boolean(filters[key] && !isCalendarDate(filters[key]))} onChange={event => updateFilter(key, event.target.value)} />
+        <button className="gallery-clear-date" type="button" aria-label={`Clear ${label.toLowerCase()} date`} onClick={() => clearDate(key)}>Clear</button>
+        <input key={dateRevisions[key] ?? 0} id={`gallery-${key}`} type="date" min="0001-01-01" max="9999-12-31"
+          onInput={event => updateFilter(key, event.currentTarget.value)} onChange={event => updateFilter(key, event.currentTarget.value)} />
       </div>)}
       <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       <label>Minimum stars<select value={filters.minRating?.toString() ?? ''} onChange={event => updateFilter('minRating', event.target.value)}><option value="">Any rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+</option>)}</select></label>
