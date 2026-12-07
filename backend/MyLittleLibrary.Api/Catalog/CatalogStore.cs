@@ -4,9 +4,9 @@ using Raven.Client.Documents.Session;
 // One instance per save: keep provider results across retries, never the RavenDB session.
 internal sealed class CatalogStore(string workId, string? editionId, OpenLibraryClient openLibrary)
 {
-    private LibraryBook? importedWork;
-    private Dictionary<string, LibraryEdition>? importedEditions;
-    private LibraryEdition? importedEdition;
+    private OpenLibraryWorkMetadata? importedWork;
+    private Dictionary<string, OpenLibraryEdition>? importedEditions;
+    private OpenLibraryEdition? importedEdition;
 
     public async Task<LibraryBook?> LoadStoredWorkAsync(IAsyncDocumentSession session, CancellationToken ct) =>
         await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
@@ -18,10 +18,19 @@ internal sealed class CatalogStore(string workId, string? editionId, OpenLibrary
         {
             if (work is null)
             {
-                importedWork ??= await openLibrary.FetchWorkMetadataAsync(workId, ct)
+                var metadata = importedWork ??= await openLibrary.FetchWorkMetadataAsync(workId, ct)
                     ?? throw new BookWriteException("Open Library could not find this work.", 404);
-                work = importedWork;
-                await session.StoreAsync(work, string.Empty, LibraryBook.DocumentId(workId), ct);
+                work = new LibraryBook
+                {
+                    WorkId = metadata.WorkId,
+                    Title = metadata.Title,
+                    Authors = metadata.Authors,
+                    Subjects = metadata.Subjects,
+                    Series = metadata.Series,
+                    FirstPublicationYear = metadata.FirstPublicationYear,
+                    Description = metadata.Description
+                };
+                await session.StoreAsync(work, string.Empty, LibraryBook.DocumentId(work.WorkId), ct);
             }
 
             var selectedId = editionId is null ? null : LibraryEdition.DocumentId(editionId);
@@ -29,15 +38,17 @@ internal sealed class CatalogStore(string workId, string? editionId, OpenLibrary
             if (workCreated || !work.EditionsImported)
             {
                 importedEditions ??= await openLibrary.FetchAllEditionsAsync(workId, ct);
-                var existing = await session.LoadAsync<LibraryEdition>(importedEditions.Keys, ct);
-                foreach (var (id, edition) in importedEditions)
+                var documentIds = importedEditions.Keys.Select(LibraryEdition.DocumentId).ToArray();
+                var existing = await session.LoadAsync<LibraryEdition>(documentIds, ct);
+                foreach (var (providerId, edition) in importedEditions)
                 {
+                    var id = LibraryEdition.DocumentId(providerId);
                     if (existing[id] is not { } savedEdition)
-                        await session.StoreAsync(edition, string.Empty, id, ct);
+                        await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(edition), workId), string.Empty, id, ct);
                     else if (savedEdition.WorkId != workId)
                         throw new BookWriteException("An Open Library edition is already stored for a different work.", 409);
                 }
-                selectedInImport = selectedId is not null && importedEditions.ContainsKey(selectedId);
+                selectedInImport = editionId is not null && importedEditions.ContainsKey(editionId);
                 work.EditionsImported = true;
             }
 
@@ -51,7 +62,7 @@ internal sealed class CatalogStore(string workId, string? editionId, OpenLibrary
                     // A selected edition can be newer than the work's cached edition list.
                     importedEdition ??= await openLibrary.FetchEditionAsync(workId, editionId, ct)
                         ?? throw new BookWriteException("This edition does not belong to the selected work.", 404);
-                    await session.StoreAsync(importedEdition, string.Empty, selectedId, ct);
+                    await session.StoreAsync(LibraryEdition.From(CatalogEdition.From(importedEdition), workId), string.Empty, selectedId, ct);
                 }
             }
 

@@ -11,19 +11,19 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
-    public async Task<CatalogSearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct)
+    internal async Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct)
     {
         var providerQuery = $"{(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}")} {SearchLanguageFilter}";
         using var response = await SearchDocumentsAsync(providerQuery, limit: 12, SearchFields, ct);
         var docs = response.RootElement.GetProperty("docs");
 
-        var results = new List<CatalogSearchHit>();
+        var results = new List<OpenLibrarySearchHit>();
 
         foreach (var work in docs.EnumerateArray())
         {
             if (ReadKey(work, "/works/", WorkIdPattern()) is not { } workId || Text(work, "title") is not { } title)
                 continue;
-            var editions = new Dictionary<string, CatalogEdition>(StringComparer.Ordinal);
+            var editions = new Dictionary<string, OpenLibraryEdition>(StringComparer.Ordinal);
             foreach (var doc in Array(work, "editions", "docs"))
             {
                 if (!IsEnglishEdition(doc) || ReadKey(doc, "/books/", EditionIdPattern()) is not { } id || editions.ContainsKey(id)) continue;
@@ -31,13 +31,12 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
                 editions.Add(id, CreateEdition(id, Text(doc, "title") ?? title, Texts(doc, "format").FirstOrDefault(), Texts(doc, "publisher"),
                     Texts(doc, "publish_date").FirstOrDefault(), Texts(doc, "isbn"), PositiveInt(Property(doc, "cover_i"))));
             }
-            results.Add(new CatalogSearchHit(workId, title, Texts(work, "author_name"),
-                PositiveInt(Property(work, "first_publish_year")), [.. editions.Values]));
+            results.Add(new OpenLibrarySearchHit(ReadWork(workId, title, work), [.. editions.Values]));
         }
         return [.. results];
     }
 
-    internal async Task<(CatalogEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, CancellationToken ct)
+    internal async Task<(OpenLibraryEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, CancellationToken ct)
     {
         if (await FetchEditionPageAsync(workId, offset, limit: 25, ct) is not { } page) return null;
         var (total, editions, englishIds) = page;
@@ -45,7 +44,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         return (editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null);
     }
 
-    internal async Task<LibraryBook?> FetchWorkMetadataAsync(string workId, CancellationToken ct)
+    internal async Task<OpenLibraryWorkMetadata?> FetchWorkMetadataAsync(string workId, CancellationToken ct)
     {
         var key = $"/works/{workId}";
         using var projection = await SearchDocumentsAsync($"key:{key}", limit: 1, WorkMetadataFields, ct);
@@ -53,20 +52,10 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             .FirstOrDefault(doc => Text(doc, "key") == key);
         if (metadata.ValueKind == JsonValueKind.Undefined) return null;
         if (Text(metadata, "title") is not { } title) throw new CatalogUnavailableException();
-        return new LibraryBook
-        {
-            WorkId = workId,
-            Title = title,
-            Authors = Texts(metadata, "author_name"),
-            Subjects = Texts(metadata, "subject"),
-            Genres = null,
-            Series = Texts(metadata, "series_name"),
-            FirstPublicationYear = PositiveInt(Property(metadata, "first_publish_year")),
-            Description = Description(metadata, "description")
-        };
+        return ReadWork(workId, title, metadata);
     }
 
-    internal async Task<LibraryEdition?> FetchEditionAsync(string workId, string editionId, CancellationToken ct)
+    internal async Task<OpenLibraryEdition?> FetchEditionAsync(string workId, string editionId, CancellationToken ct)
     {
         using var response = await GetAsync($"books/{editionId}.json", ct);
         if (response is null) return null;
@@ -74,12 +63,12 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         if (ReadKey(doc, "/books/", EditionIdPattern()) != editionId ||
             !Array(doc, "works").Any(work => Text(work, "key") == $"/works/{workId}"))
             return null;
-        return LibraryEdition.From(ReadEdition(editionId, doc), workId);
+        return ReadEdition(editionId, doc);
     }
 
-    internal async Task<Dictionary<string, LibraryEdition>> FetchAllEditionsAsync(string workId, CancellationToken ct)
+    internal async Task<Dictionary<string, OpenLibraryEdition>> FetchAllEditionsAsync(string workId, CancellationToken ct)
     {
-        var editions = new Dictionary<string, LibraryEdition>(StringComparer.Ordinal);
+        var editions = new Dictionary<string, OpenLibraryEdition>(StringComparer.Ordinal);
         int? total = null;
         for (var offset = 0; total is null || offset < total;)
         {
@@ -89,7 +78,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             total = count;
             foreach (var edition in page)
             {
-                if (!editions.TryAdd(LibraryEdition.DocumentId(edition.EditionId), LibraryEdition.From(edition, workId)))
+                if (!editions.TryAdd(edition.EditionId, edition))
                     throw new CatalogUnavailableException();
             }
             offset += page.Length;
@@ -142,7 +131,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     }
 
 
-    private async Task<(int Total, CatalogEdition[] Editions, HashSet<string> EnglishIds)?> FetchEditionPageAsync(
+    private async Task<(int Total, OpenLibraryEdition[] Editions, HashSet<string> EnglishIds)?> FetchEditionPageAsync(
         string workId, int offset, int limit, CancellationToken ct, bool importing = false)
     {
         using var response = await GetAsync($"works/{workId}/editions.json?limit={limit}&offset={offset}", ct);
@@ -153,7 +142,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             page.GetArrayLength() > Math.Min(limit, Math.Max(0, count - offset)) || (page.GetArrayLength() == 0 && offset < count))
             throw new CatalogUnavailableException();
 
-        var editions = new Dictionary<string, CatalogEdition>(StringComparer.Ordinal);
+        var editions = new Dictionary<string, OpenLibraryEdition>(StringComparer.Ordinal);
         var englishIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var doc in page.EnumerateArray())
         {
@@ -196,30 +185,23 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         }
     }
 
-    private static CatalogEdition ReadEdition(string id, JsonElement doc) =>
+    private static OpenLibraryWorkMetadata ReadWork(string id, string title, JsonElement doc) =>
+        new(id, title, Texts(doc, "author_name"), Texts(doc, "subject"), Texts(doc, "series_name"),
+            PositiveInt(Property(doc, "first_publish_year")), Description(doc, "description"));
+
+    private static OpenLibraryEdition ReadEdition(string id, JsonElement doc) =>
         CreateEdition(id, Text(doc, "title") ?? "Untitled edition", Text(doc, "physical_format"), Texts(doc, "publishers"),
             Text(doc, "publish_date"), Texts(doc, "isbn_10").Concat(Texts(doc, "isbn_13")),
             Array(doc, "covers").Select(PositiveInt).FirstOrDefault(x => x.HasValue), ReadPageCount(doc), Description(doc, "description"));
 
-    private static CatalogEdition CreateEdition(string id, string title, string? physicalFormat, string[] publishers,
+    private static OpenLibraryEdition CreateEdition(string id, string title, string? physicalFormat, string[] publishers,
         string? date, IEnumerable<string> values, int? cover, int? pageCount = null, string? description = null)
     {
         var isbns = values.Select(global::Isbn.Normalize).OfType<string>().Distinct().ToArray();
-        return new(id, title, ClassifyFormat(physicalFormat), publishers, date, pageCount,
+        return new(id, title, physicalFormat, publishers, date, pageCount,
             isbns.Where(i => i.StartsWith("978", StringComparison.Ordinal)).Select(global::Isbn.To10).ToArray(), isbns,
             cover is null ? null : $"https://covers.openlibrary.org/b/id/{cover}-M.jpg?default=false",
-            $"https://openlibrary.org/books/{id}", Description: description);
-    }
-
-    private static EditionFormat? ClassifyFormat(string? physicalFormat)
-    {
-        bool Contains(string keyword) => physicalFormat?.Contains(keyword, StringComparison.OrdinalIgnoreCase) == true;
-
-        if (Contains("audio") || Contains("sound") || Contains("recording")) return EditionFormat.Audiobook;
-        if (Contains("e-book") || Contains("ebook") || Contains("epub") || Contains("digital")) return EditionFormat.Ebook;
-        if (Contains("paper") || Contains("hard") || Contains("print") || Contains("cloth") || Contains("binding"))
-            return EditionFormat.Print;
-        return null;
+            $"https://openlibrary.org/books/{id}", description);
     }
 
 

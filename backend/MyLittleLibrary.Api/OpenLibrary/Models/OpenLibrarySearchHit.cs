@@ -1,0 +1,1 @@
+internal sealed record OpenLibrarySearchHit(OpenLibraryWorkMetadata Work, OpenLibraryEdition[] Editions);
