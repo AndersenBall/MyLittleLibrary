@@ -35,6 +35,13 @@ export type BookGalleryEntry = {
     finishDate?: string | null;
 };
 
+export type BookGalleryPage = {
+    items: Array<BookGalleryEntry>;
+    page: number;
+    pageSize: number;
+    totalCount: number;
+};
+
 export type BulkImportRequest = {
     rows: Array<BulkImportRow>;
 };
@@ -270,7 +277,18 @@ export type GetHealthResponses = {
 export type ListBooksData = {
     body?: never;
     path?: never;
-    query?: never;
+    query: {
+        view: string;
+        state?: string;
+        startedFrom?: string;
+        startedTo?: string;
+        finishedFrom?: string;
+        finishedTo?: string;
+        format?: string;
+        minRating?: string;
+        page?: number;
+        pageSize?: number;
+    };
     url: '/api/reading-history/books';
 };
 
@@ -278,7 +296,7 @@ export type ListBooksResponses = {
     /**
      * OK
      */
-    200: Array<BookGalleryEntry>;
+    200: BookGalleryPage;
 };
 
 export type ListBooksResponse = ListBooksResponses[keyof ListBooksResponses];

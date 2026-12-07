@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Session;
@@ -71,27 +72,89 @@ public static class ReadingHistoryHandler
         return TypedResults.Ok(BookDetails.From(work, entry, editions));
     }
 
-    public static async Task<Ok<IReadOnlyList<BookGalleryEntry>>> ListBooks(
-        ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    public static async Task<Results<Ok<BookGalleryPage>, ProblemHttpResult>> ListBooks(
+        string view, string? state, string? startedFrom, string? startedTo,
+        string? finishedFrom, string? finishedTo, string? format, string? minRating,
+        int? page, int? pageSize, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
+        if (view is not ("library" or "history"))
+            return TypedResults.Problem(detail: "The view must be library or history.", statusCode: 400);
+        if (page is < 1 || pageSize is < 1 or > 100)
+            return TypedResults.Problem(detail: "Page must be at least 1 and pageSize must be between 1 and 100.", statusCode: 400);
+        var requestedPage = page ?? 1;
+        var requestedPageSize = pageSize ?? 25;
+
+        ReadingState? requestedState = null;
+        if (state is not null)
+        {
+            if (!Enum.TryParse<ReadingState>(state, out var parsedState) || Enum.GetName(parsedState) != state)
+                return TypedResults.Problem(detail: "Invalid reading state.", statusCode: 400);
+            requestedState = parsedState;
+        }
+
+        EditionFormat? requestedFormat = null;
+        if (format is not null)
+        {
+            if (!Enum.TryParse<EditionFormat>(format, out var parsedFormat) || Enum.GetName(parsedFormat) != format)
+                return TypedResults.Problem(detail: "Invalid format.", statusCode: 400);
+            requestedFormat = parsedFormat;
+        }
+
+        if (!TryDate(startedFrom, out var startFrom) || !TryDate(startedTo, out var startTo) ||
+            !TryDate(finishedFrom, out var finishFrom) || !TryDate(finishedTo, out var finishTo))
+            return TypedResults.Problem(detail: "Dates must use ISO format YYYY-MM-DD.", statusCode: 400);
+        if (startFrom > startTo || finishFrom > finishTo)
+            return TypedResults.Problem(detail: "Date range bounds cannot be reversed.", statusCode: 400);
+
+        decimal? rating = null;
+        if (minRating is not null)
+        {
+            if (!decimal.TryParse(minRating, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsedRating) ||
+                parsedRating is < 1 or > 5 || parsedRating % 0.5m != 0)
+                return TypedResults.Problem(detail: "minRating must be from 1 to 5 in half-star increments.", statusCode: 400);
+            rating = parsedRating;
+        }
+
+        var offset = ((long)requestedPage - 1) * requestedPageSize;
+        if (offset > int.MaxValue)
+            return TypedResults.Problem(detail: "The requested page is out of range.", statusCode: 400);
+
         using var session = store.OpenAsyncSession();
         var ownerKey = LibraryAuthentication.OwnerKey(user);
-        var entries = await session.Query<ReadingHistoryEntry>()
+        var query = session.Query<ReadingHistory_ByBook.Row, ReadingHistory_ByBook>()
             .Customize(query => query.WaitForNonStaleResults(TimeSpan.FromSeconds(10)))
-            .Where(entry => entry.OwnerKey == ownerKey)
-            .ToListAsync(ct);
-        if (entries.Count == 0) return TypedResults.Ok<IReadOnlyList<BookGalleryEntry>>([]);
+            .Statistics(out var stats)
+            .Where(entry => entry.OwnerKey == ownerKey);
+        query = view == "library" ? query.Where(entry => entry.AddedToLibraryAt != null) : query.Where(entry => entry.State != null);
+        if (requestedState is { } selectedState) query = query.Where(entry => entry.State == selectedState);
+        if (startFrom is { } sf) query = query.Where(entry => entry.StartDate >= sf);
+        if (startTo is { } st) query = query.Where(entry => entry.StartDate != null && entry.StartDate <= st);
+        if (finishFrom is { } ff) query = query.Where(entry => entry.FinishDate >= ff);
+        if (finishTo is { } ft) query = query.Where(entry => entry.FinishDate != null && entry.FinishDate <= ft);
+        if (requestedFormat is { } selectedFormat) query = query.Where(entry => entry.Format == selectedFormat);
+        if (rating is { } minimumRating) query = query.Where(entry => entry.Rating >= minimumRating);
 
-        var works = await session.LoadAsync<LibraryBook>(entries.Select(entry => LibraryBook.DocumentId(entry.WorkId)).Distinct(), ct);
-        var gallery = entries
-            .Select(entry => works.GetValueOrDefault(LibraryBook.DocumentId(entry.WorkId)) is { } work
-                ? entry.ToGallery(work)
-                : null)
-            .OfType<BookGalleryEntry>()
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(book => book.WorkId, StringComparer.Ordinal)
-            .ToArray();
-        return TypedResults.Ok<IReadOnlyList<BookGalleryEntry>>(gallery);
+        var ordered = view == "library"
+            ? query.OrderByDescending(entry => entry.AddedToLibraryAt).ThenBy(entry => entry.WorkId)
+            : query.OrderBy(entry => entry.TitleSort).ThenBy(entry => entry.WorkId);
+        var entries = await ordered.OfType<ReadingHistoryEntry>().Skip((int)offset).Take(requestedPageSize).ToListAsync(ct);
+        var works = await session.LoadAsync<LibraryBook>(entries.Select(entry => LibraryBook.DocumentId(entry.WorkId)), ct);
+        var items = entries.Select(entry =>
+            works.GetValueOrDefault(LibraryBook.DocumentId(entry.WorkId)) is { } work ? entry.ToGallery(work) : null)
+            .OfType<BookGalleryEntry>().ToArray();
+        return TypedResults.Ok(new BookGalleryPage(items, requestedPage, requestedPageSize, stats.TotalResults));
+    }
+
+    private static bool TryDate(string? value, out DateOnly? date)
+    {
+        if (value is null) { date = null; return true; }
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            date = parsed;
+            return true;
+        }
+        date = null;
+        return false;
     }
 
     public static async Task<Results<Ok<BookGalleryEntry>, Created<BookGalleryEntry>, ProblemHttpResult>> SaveBook(

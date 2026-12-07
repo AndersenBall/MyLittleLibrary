@@ -12,3 +12,9 @@ public sealed record BookGalleryEntry(
     string? ReviewComment,
     DateOnly? StartDate,
     DateOnly? FinishDate);
+
+public sealed record BookGalleryPage(
+    IReadOnlyList<BookGalleryEntry> Items,
+    int Page,
+    int PageSize,
+    long TotalCount);

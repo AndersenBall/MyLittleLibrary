@@ -125,8 +125,8 @@ public sealed class LibraryFlowTests
         Assert.Equal(((string?)"https://example.test/alice-cover.jpg", (int?)336, (EditionFormat?)EditionFormat.Print, (string?)null),
             (entry.CoverUrl, entry.PageCount, entry.Format, entry.Isbn));
 
-        var raw = await GetJsonAsync(api.Client, ReadingPath);
-        var rawEntry = Assert.Single(raw.EnumerateArray());
+        var raw = await GetJsonAsync(api.Client, $"{ReadingPath}?view=library");
+        var rawEntry = Assert.Single(raw.GetProperty("items").EnumerateArray());
         Assert.True(rawEntry.TryGetProperty("addedToLibraryAt", out var addedToLibraryAt));
         Assert.NotEqual(JsonValueKind.Null, addedToLibraryAt.ValueKind);
         Assert.True(rawEntry.TryGetProperty("readingState", out var readingState));
@@ -140,7 +140,7 @@ public sealed class LibraryFlowTests
         await SaveAsync(api.Client, inLibrary: false, state: ReadingState.Read,
             coverUrl: "https://example.test/history.jpg", pageCount: 301, format: EditionFormat.Audiobook, isbn: Isbn,
             rating: 4m, reviewComment: "Saved review", startDate: new(2026, 1, 2), finishDate: new(2026, 1, 10));
-        var historyOnlyRaw = Assert.Single((await GetJsonAsync(api.Client, ReadingPath)).EnumerateArray());
+        var historyOnlyRaw = Assert.Single((await GetJsonAsync(api.Client, $"{ReadingPath}?view=history")).GetProperty("items").EnumerateArray());
         Assert.True(historyOnlyRaw.TryGetProperty("addedToLibraryAt", out var missingLibraryAt));
         Assert.Equal(JsonValueKind.Null, missingLibraryAt.ValueKind);
         Assert.True(historyOnlyRaw.TryGetProperty("readingState", out var savedState));
@@ -304,7 +304,7 @@ public sealed class LibraryFlowTests
 
         using var removeLibrary = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/library", Ct);
         Assert.Equal(HttpStatusCode.NoContent, removeLibrary.StatusCode);
-        var remaining = Assert.Single(await GetEntriesAsync(api.Client));
+        var remaining = Assert.Single(await GetEntriesAsync(api.Client, "history"));
         Assert.Null(remaining.AddedToLibraryAt);
         Assert.Equal(ReadingState.Read, remaining.ReadingState);
         var historyOnly = await GetDetailsAsync(api.Client, WorkId);
@@ -316,7 +316,7 @@ public sealed class LibraryFlowTests
 
         using var removeHistory = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/state", Ct);
         Assert.Equal(HttpStatusCode.NoContent, removeHistory.StatusCode);
-        Assert.Empty(await GetEntriesAsync(api.Client));
+        Assert.Empty(await GetEntriesAsync(api.Client, "history"));
         Assert.Equal(bobEntry.CoverUrl, Assert.Single(await HistoryDocumentsAsync(api)).CoverUrl);
         using var repeat = await api.Client.DeleteAsync($"{ReadingPath}/{WorkId}/state", Ct);
         Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
@@ -392,7 +392,7 @@ public sealed class LibraryFlowTests
         var historySaved = writes[1].StatusCode != HttpStatusCode.Conflict;
         foreach (var response in writes) response.Dispose();
 
-        var entries = await GetEntriesAsync(api.Client);
+        var entries = await GetEntriesAsync(api.Client, librarySaved ? "library" : "history");
         var entry = Assert.Single(entries);
         Assert.Equal(librarySaved, entry.AddedToLibraryAt is not null);
         Assert.Equal(historySaved ? ReadingState.Read : (ReadingState?)null, entry.ReadingState);
@@ -651,11 +651,12 @@ public sealed class LibraryFlowTests
         return client.PostAsJsonAsync(ReadingPath, body, Ct);
     }
 
-    private static async Task<BookGalleryEntry[]> GetEntriesAsync(HttpClient client)
+    private static async Task<BookGalleryEntry[]> GetEntriesAsync(HttpClient client, string view = "library")
     {
-        using var response = await client.GetAsync(ReadingPath, Ct);
+        using var response = await client.GetAsync($"{ReadingPath}?view={view}", Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return Assert.IsType<BookGalleryEntry[]>(await response.Content.ReadFromJsonAsync<BookGalleryEntry[]>(Ct));
+        var page = Assert.IsType<BookGalleryPage>(await response.Content.ReadFromJsonAsync<BookGalleryPage>(Ct));
+        return page.Items.ToArray();
     }
 
     private static async Task<BookDetails> GetDetailsAsync(HttpClient client, string workId)

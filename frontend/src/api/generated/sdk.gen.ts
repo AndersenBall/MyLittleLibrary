@@ -24,7 +24,7 @@ export const getCatalogEditions = <ThrowOnError extends boolean = false>(options
 
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({ url: '/health', ...options });
 
-export const listBooks = <ThrowOnError extends boolean = false>(options?: Options<ListBooksData, ThrowOnError>): RequestResult<ListBooksResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListBooksResponses, unknown, ThrowOnError>({ url: '/api/reading-history/books', ...options });
+export const listBooks = <ThrowOnError extends boolean = false>(options: Options<ListBooksData, ThrowOnError>): RequestResult<ListBooksResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListBooksResponses, unknown, ThrowOnError>({ url: '/api/reading-history/books', ...options });
 
 export const saveBook = <ThrowOnError extends boolean = false>(options: Options<SaveBookData, ThrowOnError>): RequestResult<SaveBookResponses, SaveBookErrors, ThrowOnError> => (options.client ?? client).post<SaveBookResponses, SaveBookErrors, ThrowOnError>({
     url: '/api/reading-history/books',

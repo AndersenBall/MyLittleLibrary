@@ -53,7 +53,7 @@ public sealed class BulkImportTests
         Assert.Equal(["historyOnly", "libraryOnly", "existing", "existing", "needsLookup", "needsLookup"],
             actual.Select(result => result.Status));
 
-        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        var entry = Assert.Single(await GetGalleryAsync(api.Client, "library"));
         Assert.NotNull(entry.AddedToLibraryAt);
         Assert.Equal((CachedWork, (ReadingState?)ReadingState.Read, (decimal?)3.5m), (entry.WorkId, entry.ReadingState, entry.Rating));
         Assert.Equal(EditionFormat.Audiobook, entry.Format); // The first CSV user's format wins.
@@ -62,12 +62,12 @@ public sealed class BulkImportTests
         Assert.Equal(date, (await GetAsync<BookDetails>(api.Client, $"{ReadingPath}/{CachedWork}")).FinishDate);
 
         using var other = api.CreateClient("other reader");
-        Assert.Empty(await GetAsync<BookGalleryEntry[]>(other, ReadingPath));
+        Assert.Empty(await GetGalleryAsync(other, "library"));
         Assert.Equal("libraryAndHistory", Assert.Single(await ImportAsync(other, [rows[1]])).Status);
-        var otherEntry = Assert.Single(await GetAsync<BookGalleryEntry[]>(other, ReadingPath));
+        var otherEntry = Assert.Single(await GetGalleryAsync(other, "library"));
         Assert.NotNull(otherEntry.AddedToLibraryAt);
         Assert.Equal((ReadingState?)ReadingState.ToBeRead, otherEntry.ReadingState);
-        Assert.Equal((ReadingState?)ReadingState.Read, Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath)).ReadingState);
+        Assert.Equal((ReadingState?)ReadingState.Read, Assert.Single(await GetGalleryAsync(api.Client, "library")).ReadingState);
         Assert.Empty(api.Catalog.Requests);
     }
 
@@ -95,7 +95,7 @@ public sealed class BulkImportTests
         var reimport = await ImportAsync(api.Client,
             [new() { Isbn = "0-547-92822-X", IsOwned = true, State = ReadingState.ToBeRead }]);
         Assert.Equal("libraryOnly", Assert.Single(reimport).Status);
-        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        var entry = Assert.Single(await GetGalleryAsync(api.Client, "library"));
         Assert.True(entry.AddedToLibraryAt is not null);
         Assert.Equal((CachedWork, (ReadingState?)ReadingState.Read, (int?)336, (EditionFormat?)EditionFormat.Print),
             (entry.WorkId, entry.ReadingState, entry.PageCount, entry.Format));
@@ -174,7 +174,7 @@ public sealed class BulkImportTests
         var results = await ImportAsync(api.Client, failingRows);
         Assert.True(rejected);
         Assert.Equal(["failed", "failed", "libraryAndHistory"], results.Select(result => result.Status));
-        var surviving = await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath);
+        var surviving = await GetGalleryAsync(api.Client, "library");
         Assert.Single(surviving);
         Assert.Equal(CachedWork, surviving[0].WorkId);
         Assert.True(surviving[0].AddedToLibraryAt is not null);
@@ -207,7 +207,7 @@ public sealed class BulkImportTests
         var imported = await ImportAsync(api.Client,
             [new() { WorkId = CachedWork, State = ReadingState.Read, IsOwned = false, PageCount = 336 }]);
         Assert.Equal("historyOnly", Assert.Single(imported).Status);
-        var entry = Assert.Single(await GetAsync<BookGalleryEntry[]>(api.Client, ReadingPath));
+        var entry = Assert.Single(await GetGalleryAsync(api.Client, "library"));
         Assert.NotNull(entry.AddedToLibraryAt);
         Assert.Equal((ReadingState?)ReadingState.Read, entry.ReadingState);
         Assert.Equal(340, entry.PageCount); // Adding history never replaces an existing shared copy.
@@ -263,6 +263,14 @@ public sealed class BulkImportTests
         using var response = await client.GetAsync(path, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return Assert.IsType<T>(await response.Content.ReadFromJsonAsync<T>(Ct));
+    }
+
+    private static async Task<BookGalleryEntry[]> GetGalleryAsync(HttpClient client, string view)
+    {
+        using var response = await client.GetAsync($"{ReadingPath}?view={view}", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = Assert.IsType<BookGalleryPage>(await response.Content.ReadFromJsonAsync<BookGalleryPage>(Ct));
+        return page.Items.ToArray();
     }
 
     private static async Task<BulkImportResult[]> ImportAsync(HttpClient client, BulkImportRow[] rows)

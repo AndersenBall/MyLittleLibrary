@@ -18,9 +18,11 @@ public sealed class GenreTimeoutTests
         using var response = await PostAsync(api, markRead, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal(4, await DocumentCountAsync(api));
-        using var gallery = await api.Client.GetAsync("/api/reading-history/books", Ct);
+        var view = markRead ? "history" : "library";
+        using var gallery = await api.Client.GetAsync($"/api/reading-history/books?view={view}", Ct);
         gallery.EnsureSuccessStatusCode();
-        var entry = Assert.Single((await gallery.Content.ReadFromJsonAsync<BookGalleryEntry[]>(Ct))!);
+        var page = Assert.IsType<BookGalleryPage>(await gallery.Content.ReadFromJsonAsync<BookGalleryPage>(Ct));
+        var entry = Assert.Single(page.Items);
         Assert.Equal(!markRead, entry.AddedToLibraryAt is not null);
         Assert.Equal(markRead ? ReadingState.Read : (ReadingState?)null, entry.ReadingState);
 

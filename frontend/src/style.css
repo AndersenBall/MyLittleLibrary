@@ -37,6 +37,11 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .button-danger:hover:not(:disabled) { background: #762e24; }
 .button-added { color: #2d6851; background: #e2eee5; }
 .add-page-action { display: flex; justify-content: center; margin-top: 40px; }
+.gallery-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 28px; padding: 18px; border: 1px solid #e1e7df; border-radius: 12px; background: #fbfcfa; }
+.gallery-filters label { display: grid; gap: 5px; color: #53665b; font-size: .78rem; font-weight: 700; }
+.gallery-filters input, .gallery-filters select { min-height: 38px; padding: 7px 9px; border: 1px solid #cbd6cc; border-radius: 6px; background: white; color: #30483c; font: inherit; }
+.gallery-match-count { margin: 0 0 18px; color: #64746b; font-size: .9rem; }
+.gallery-pagination { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 34px 0 12px; color: #53665b; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 34px 25px; }
 .book-card { min-width: 0; padding: 0; border: 0; color: inherit; background: none; text-align: left; }
 .book-card:focus-visible { outline: 3px solid #315c4d; outline-offset: 5px; border-radius: 5px; }

@@ -1,5 +1,5 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, CopyDetails, SaveBookRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import {
   bulkImportBooks, getBookDetails, getCatalogEditions as editions, getLibraryStats, listBooks,
   removeFromLibrary, removeReadingState, saveBook, searchCatalog as search, updateBookCopy,
@@ -9,6 +9,12 @@ export type {
   BookDetails, BookGalleryEntry, BulkImportResult, BulkImportRow, BulkImportResponse,
   CatalogEdition, CatalogWork, CopyDetails, EditionFormat, ReadingState,
 } from './generated/types.gen';
+export type GalleryQuery = Omit<ListBooksData['query'], 'view' | 'state' | 'format' | 'minRating'> & {
+  view: 'library' | 'history';
+  state?: ReadingState;
+  format?: EditionFormat;
+  minRating?: number;
+};
 export type BookCollection = 'library' | 'reading history';
 export type BookReview = UpdateBookReviewRequest;
 export type ReadingHistoryInput = UpdateBookReadingStateRequest;
@@ -37,8 +43,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async getCatalogEditions(workId: string, offset: number, signal: AbortSignal, onStatus?: StatusObserver) {
       return (await editions({ client, path: { workId }, query: { offset }, signal, fetch: observeStatus(onStatus), throwOnError: true })).data;
     },
-    async listBooks(signal?: AbortSignal) {
-      return (await listBooks({ client, signal, throwOnError: true })).data;
+    async listBooks({ minRating, ...query }: GalleryQuery, signal: AbortSignal) {
+      return (await listBooks({ client, query: { ...query, minRating: minRating?.toString() }, signal, throwOnError: true })).data;
     },
     async getStats(signal?: AbortSignal) {
       return (await getLibraryStats({ client, signal, throwOnError: true })).data;
