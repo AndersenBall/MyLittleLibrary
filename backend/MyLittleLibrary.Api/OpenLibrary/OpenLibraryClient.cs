@@ -11,17 +11,21 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
-    internal Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct) =>
-        SearchWorksAsync(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}", ct);
+    internal Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, bool forImport, CancellationToken ct) =>
+        SearchWorksAsync(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}", englishOnly: !forImport || canonicalIsbn is null, ct);
 
-    internal Task<OpenLibrarySearchHit[]> SearchByTitleAuthorAsync(string title, string author, CancellationToken ct) =>
-        SearchWorksAsync($"title:{QuoteSearchTerm(title)} author:{QuoteSearchTerm(author)}", ct);
+    internal async Task<OpenLibrarySearchHit[]> SearchByTitleAuthorAsync(string title, string author, bool forImport, CancellationToken ct)
+    {
+        var query = $"title:{QuoteSearchTerm(title)} author:{QuoteSearchTerm(author)}";
+        var results = await SearchWorksAsync(query, englishOnly: true, ct);
+        return forImport && results.Length == 0 ? await SearchWorksAsync(query, englishOnly: false, ct) : results;
+    }
 
     private static string QuoteSearchTerm(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
-    private async Task<OpenLibrarySearchHit[]> SearchWorksAsync(string query, CancellationToken ct)
+    private async Task<OpenLibrarySearchHit[]> SearchWorksAsync(string query, bool englishOnly, CancellationToken ct)
     {
-        var providerQuery = $"{query} {SearchLanguageFilter}";
+        var providerQuery = englishOnly ? $"{query} {SearchLanguageFilter}" : query;
         using var response = await SearchDocumentsAsync(providerQuery, limit: 12, SearchFields, ct);
         var docs = response.RootElement.GetProperty("docs");
 
@@ -34,7 +38,7 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
             var editions = new Dictionary<string, OpenLibraryEdition>(StringComparer.Ordinal);
             foreach (var doc in Array(work, "editions", "docs"))
             {
-                if (!IsEnglishEdition(doc) || ReadKey(doc, "/books/", EditionIdPattern()) is not { } id || editions.ContainsKey(id)) continue;
+                if ((englishOnly && !IsEnglishEdition(doc)) || ReadKey(doc, "/books/", EditionIdPattern()) is not { } id || editions.ContainsKey(id)) continue;
                 // The search index projects the edition's physical_format as format.
                 editions.Add(id, CreateEdition(id, Text(doc, "title") ?? title, Texts(doc, "format").FirstOrDefault(), Texts(doc, "publisher"),
                     Texts(doc, "publish_date").FirstOrDefault(), Texts(doc, "isbn"), PositiveInt(Property(doc, "cover_i"))));
@@ -44,12 +48,12 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
         return [.. results];
     }
 
-    internal async Task<(OpenLibraryEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, CancellationToken ct)
+    internal async Task<(OpenLibraryEdition[] Editions, int? NextOffset)?> BrowseEditionPageAsync(string workId, int offset, bool forImport, CancellationToken ct)
     {
         if (await FetchEditionPageAsync(workId, offset, limit: 25, ct) is not { } page) return null;
         var (total, editions, englishIds) = page;
         var next = offset + editions.Length;
-        return (editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null);
+        return (forImport ? editions : editions.Where(e => englishIds.Contains(e.EditionId)).ToArray(), next < total ? next : null);
     }
 
     internal async Task<OpenLibraryWorkMetadata?> FetchWorkMetadataAsync(string workId, CancellationToken ct)

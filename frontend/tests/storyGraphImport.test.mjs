@@ -266,6 +266,41 @@ test('retries once without a leading article only if the full search has no vali
   }
 });
 
+test('matches descriptive subtitles and numbered edition titles without confusing parts', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
+The Office BFFs: Tales of The Office from Two Best Friends Who Were There,"Angela Kinsey, Jenna Fischer",9780063007611,audio,read,No
+Losers: Part I,Harley Laroux,B09Z51K597,ebook,read,No
+Losers: Part III,Harley Laroux,,ebook,read,No
+Harry Potter and the Order of the Phoenix,J.K. Rowling,9781907545122,ebook,read,No`);
+  const queries = [];
+  const writes = [];
+  const { results } = await run(rows, {
+    searchCatalog: async (query, _signal, _status, forImport) => {
+      assert.equal(forImport, true);
+      queries.push(query);
+      if (typeof query === 'string') return [];
+      if (query.title.startsWith('The Office BFFs:')) return work('OL24463222W', [], { title: 'The Office BFFs', authors: ['Jenna Fischer', 'Angela Kinsey'] });
+      if (query.title === 'Harry Potter and the Order of the Phoenix')
+        return query.author === 'J. K. Rowling' ? work('OL82548W', [], { title: query.title, authors: ['J. K. Rowling'] }) : [];
+      const wrong = work('OL2W', [edition('2', { title: 'Losers: Part 2' })], { title: 'Losers', authors: ['Harley Laroux'] });
+      return query.title === 'Losers: Part 1' ? [...wrong,
+        ...work('OL45734222W', [edition('1', { editionId: 'OL63240202M', title: 'Losers: Part 1' })], { title: 'Losers', authors: ['Harley Laroux'] }),
+      ] : wrong;
+    },
+    bulkImportBooks: async batch => {
+      if (!batch[0].workId) return { results: batch.map(() => ({ status: 'needsLookup' })) };
+      writes.push(batch[0]);
+      return { results: [{ status: 'historyOnly' }] };
+    },
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(results.map(result => result.status), ['historyOnly', 'historyOnly', 'needsLookup', 'historyOnly']);
+  assert.deepEqual(writes.map(({ workId, editionId }) => [workId, editionId]), [
+    ['OL24463222W', undefined], ['OL45734222W', 'OL63240202M'], ['OL82548W', undefined],
+  ]);
+  assert.deepEqual(queries.slice(2, 6).map(query => query.title), ['Losers: Part I', 'Losers: Part 1', 'Losers: Part III', 'Losers: Part 3']);
+});
+
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Original title,Jane Doe,B000BAD,paperback,read,Yes

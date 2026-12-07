@@ -199,6 +199,7 @@ export type SearchCatalogData = {
         q?: string;
         title?: string;
         author?: string;
+        forImport?: boolean;
     };
     url: '/api/catalog/search';
 };
@@ -232,6 +233,7 @@ export type GetCatalogEditionsData = {
     };
     query?: {
         offset?: number;
+        forImport?: boolean;
     };
     url: '/api/catalog/works/{workId}/editions';
 };

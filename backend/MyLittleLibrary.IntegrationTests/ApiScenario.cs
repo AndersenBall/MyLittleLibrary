@@ -260,6 +260,14 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
         Assert.Equal("12", Assert.Single(query["limit"]));
         Assert.Equal(SearchFields.Split(',').Order(StringComparer.Ordinal), fields.Split(',').Order(StringComparer.Ordinal));
         Assert.True(pendingQueries.TryDequeue(out var expected), $"Unexpected catalog search: {uri}");
+        if (expected is "isbn:9781907545122" or "title:\"Sin Bin\" author:\"Chelsea Curto\"" or "title:\"Sin Bin\" author:\"Chelsea Curto\" language:eng")
+        {
+            Assert.Equal(expected, search);
+            if (search.EndsWith(" language:eng", StringComparison.Ordinal)) return Json("""{ "docs": [] }""");
+            return search.StartsWith("isbn:", StringComparison.Ordinal)
+                ? Json("""{ "docs": [{ "key": "/works/OL82548W", "title": "Harry Potter and the Order of the Phoenix", "author_name": ["J. K. Rowling"], "editions": { "docs": [{ "key": "/books/OL27676155M", "isbn": ["9781907545122"] }] } }] }""")
+                : Json("""{ "docs": [{ "key": "/works/OL44656847W", "title": "sin bin", "author_name": ["Chelsea Curto"] }] }""");
+        }
         Assert.EndsWith(" language:eng", search, StringComparison.Ordinal);
         Assert.Equal(expected, search[..^" language:eng".Length]);
         if (FailSearches) throw new HttpRequestException("Simulated Open Library outage.");

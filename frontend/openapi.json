@@ -32,6 +32,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "forImport",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -92,6 +99,13 @@
             "schema": {
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "name": "forImport",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],

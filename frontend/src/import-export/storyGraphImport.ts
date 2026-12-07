@@ -294,6 +294,15 @@ function withoutLeadingArticle(title: string) {
   return title.replace(/^(?:the|an?)\s+(?=\S)/i, '');
 }
 
+function arabicPartNumber(title: string) {
+  return title.replace(/\b(part|volume|book|chapter)\s+(viii|vii|iii|vi|iv|ii|ix|v|x|i)\b/gi,
+    (_match, label: string, roman: string) => `${label} ${['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'].indexOf(roman.toLowerCase()) + 1}`);
+}
+
+function importTitleKey(title: string) {
+  return withoutLeadingArticle(arabicPartNumber(normalizeText(title)));
+}
+
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
   const candidateNames = new Set(candidate.map(normalizeName).filter(Boolean));
@@ -307,7 +316,7 @@ function exactIsbnMatches(works: CatalogWork[], canonical: string) {
 }
 
 async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<ResolvedWork | null> {
-  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status),
+  const works = await track('Catalog ISBN search', status => api.searchCatalog(canonical, signal, status, true),
     data => `Works returned: ${data.length}.`);
   searched.push(...works);
   const matches = exactIsbnMatches(works, canonical);
@@ -318,7 +327,7 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
       do {
         signal.throwIfAborted();
         const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
-          status => api.getCatalogEditions(work.workId, offset, signal, status),
+          status => api.getCatalogEditions(work.workId, offset, signal, status, true),
           data => `Editions returned: ${data.editions.length}.`);
         matches.push(...page.editions
           .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
@@ -347,18 +356,40 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
     return unresolved('A title and author are required when no work matches the ISBN.');
   }
   const fullTitle = row.title.trim();
-  const shortTitle = withoutLeadingArticle(fullTitle);
-  const title = withoutLeadingArticle(normalizeText(fullTitle));
+  const title = importTitleKey(fullTitle);
+  const colon = fullTitle.indexOf(':');
+  const subtitle = colon < 0 ? '' : normalizeText(fullTitle.slice(colon + 1));
+  const numberedSubtitle = /(?:^|\b(?:part|volume|vol|book|chapter|episode|season) )(?:(?:\d+|[ivxlcdm]+)\b)|^(?:part|volume|vol|book|chapter|episode|season)\b/;
+  const mainTitle = subtitle && !numberedSubtitle.test(subtitle)
+    ? fullTitle.slice(0, colon).trim() : '';
+  const mainKey = importTitleKey(mainTitle);
+  const author = row.authors[0].replace(/\b(\p{L}\.)(?=\p{L})/gu, '$1 ');
+  const matchesTitle = (candidate: string) => {
+    const key = importTitleKey(candidate);
+    return key === title || (mainKey !== '' && key === mainKey);
+  };
   async function search(titleQuery: string, operation: string) {
-    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author: row.authors[0] }, signal, status),
+    const works = await track(operation, status => api.searchCatalog({ title: titleQuery, author }, signal, status, true),
       data => `Works returned: ${data.length}.`);
     searched.push(...works);
-    return works.find(work => withoutLeadingArticle(normalizeText(work.title)) === title && compatibleAuthor(row.authors, work.authors));
+    for (const work of works) {
+      if (!compatibleAuthor(row.authors, work.authors)) continue;
+      if (matchesTitle(work.title)) return { work, edition: undefined };
+      const edition = work.editions?.find(edition => matchesTitle(edition.title));
+      if (edition) return { work, edition };
+    }
   }
-  const work = await search(fullTitle, 'Catalog title/author search') ??
-    (shortTitle !== fullTitle ? await search(shortTitle, 'Catalog title/author retry without leading article') : undefined);
-  if (!work) return unresolved('No catalog work matched the exact title and author.');
-  const editions = work.editions ?? [];
+  const queries = new Set([fullTitle, withoutLeadingArticle(fullTitle), arabicPartNumber(fullTitle),
+    arabicPartNumber(withoutLeadingArticle(fullTitle)), mainTitle, withoutLeadingArticle(mainTitle)]);
+  let match;
+  for (const query of queries) {
+    if (!query) continue;
+    match = await search(query, query === fullTitle ? 'Catalog title/author search' : `Catalog title/author retry (${query})`);
+    if (match) break;
+  }
+  if (!match) return unresolved('No catalog work matched the exact title and author.');
+  const { work, edition } = match;
+  const editions = edition ? [edition] : work.editions ?? [];
   const suggestions = fieldsFromEditions(editions);
   delete suggestions.coverUrl;
   for (const edition of editions) {
@@ -368,7 +399,7 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
       break;
     }
   }
-  return { kind: 'resolved', work: { workId: work.workId, suggestions, titleAuthorMatch: true } };
+  return { kind: 'resolved', work: { workId: work.workId, editionId: edition?.editionId, suggestions, titleAuthorMatch: true } };
 }
 
 async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,
