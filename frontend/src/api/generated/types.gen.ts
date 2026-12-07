@@ -197,6 +197,8 @@ export type SearchCatalogData = {
     path?: never;
     query?: {
         q?: string;
+        title?: string;
+        author?: string;
     };
     url: '/api/catalog/search';
 };

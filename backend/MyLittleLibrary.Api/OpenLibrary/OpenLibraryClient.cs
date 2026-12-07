@@ -11,9 +11,17 @@ public sealed partial class OpenLibraryClient(HttpClient http, CatalogRateLimit 
     private const string SearchLanguageFilter = "language:eng";
     private const string WorkMetadataFields = "key,title,author_name,subject,series_name,first_publish_year,description";
 
-    internal async Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct)
+    internal Task<OpenLibrarySearchHit[]> SearchAsync(string query, string? canonicalIsbn, CancellationToken ct) =>
+        SearchWorksAsync(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}", ct);
+
+    internal Task<OpenLibrarySearchHit[]> SearchByTitleAuthorAsync(string title, string author, CancellationToken ct) =>
+        SearchWorksAsync($"title:{QuoteSearchTerm(title)} author:{QuoteSearchTerm(author)}", ct);
+
+    private static string QuoteSearchTerm(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+    private async Task<OpenLibrarySearchHit[]> SearchWorksAsync(string query, CancellationToken ct)
     {
-        var providerQuery = $"{(canonicalIsbn is null ? query : $"isbn:{canonicalIsbn}")} {SearchLanguageFilter}";
+        var providerQuery = $"{query} {SearchLanguageFilter}";
         using var response = await SearchDocumentsAsync(providerQuery, limit: 12, SearchFields, ct);
         var docs = response.RootElement.GetProperty("docs");
 

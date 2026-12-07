@@ -183,7 +183,7 @@ UID fallback,Jane Doe,B000FAKE00,audio,read,No`);
       return { results: [{ status: batch[0].workId ? 'historyOnly' : 'needsLookup' }] };
     },
     searchCatalog: async query => {
-      assert.equal(query, 'UID fallback');
+      assert.deepEqual(query, { title: 'UID fallback', author: 'Jane Doe' });
       return work('uid-work', [], { title: 'UID fallback', authors: ['Jane Doe'] });
     },
     getCatalogEditions: never,
@@ -195,26 +195,53 @@ UID fallback,Jane Doe,B000FAKE00,audio,read,No`);
   assert.deepEqual(results.map(result => result.status), ['historyOnly']);
 });
 
-test('reports ambiguous title and author matches as needsLookup and never chooses the first work', async () => {
+test('chooses the first work with a normalized title and compatible author in provider order', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Same title,Jane Doe,,paperback,read,Yes`);
   const batches = [];
   const { results } = await run(rows, {
     bulkImportBooks: async batch => {
       batches.push(batch);
-      return { results: [{ status: 'needsLookup' }] };
+      return { results: [{ status: batch[0].workId ? 'libraryAndHistory' : 'needsLookup' }] };
     },
     searchCatalog: async () => [
-      ...work('work-a', [], { title: 'Same title', authors: ['Jane Doe'] }),
-      ...work('work-b', [], { title: 'Same title', authors: ['Jane Doe'] }),
+      ...work('OL100W', [edition('1', { coverUrl: 'https://covers.example/rejected.jpg' })], { title: 'Same title', authors: ['Other Author'] }),
+      ...work('OL300W', [edition('2'), edition('3', { coverUrl: 'http://covers.example/insecure.jpg' }),
+        edition('4', { coverUrl: 'https://invalid host' }), edition('5', { coverUrl: 'https://covers.example/first.jpg' }),
+        edition('6', { coverUrl: 'https://covers.example/second.jpg' })], { title: 'Sáme-title', authors: ['Jane D.oe'] }),
+      ...work('OL200W', [], { title: 'Same title', authors: ['Jane Doe'] }),
     ],
     getCatalogEditions: never,
   });
-  assert.equal(batches.length, 1);
-  assert.equal(results[0].status, 'needsLookup');
-  assert.match(results[0].message, /More than one/);
-  assert.match(results[0].message, /CSV: “Same title” by Jane Doe/);
-  assert.match(results[0].message, /Candidates: “Same title” by Jane Doe; “Same title” by Jane Doe/);
+  assert.equal(batches.length, 2);
+  assert.equal(batches[1].length, 1);
+  assert.equal(batches[1][0].workId, 'OL300W');
+  assert.equal(batches[1][0].coverUrl, 'https://covers.example/first.jpg');
+  assert.equal(results[0].status, 'libraryAndHistory');
+});
+
+test('finds Wellness by structured title and author after an ISBN miss, or without a valid ISBN', async () => {
+  for (const isbn of ['', 'B000BAD', '9780140328721']) {
+    const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?,Cover URL\nWellness,Nathan Hill,${isbn},paperback,read,No,https://covers.example/csv.jpg`);
+    const queries = [];
+    const writes = [];
+    const { results } = await run(rows, {
+      searchCatalog: async query => {
+        queries.push(query);
+        return typeof query === 'string' ? [] : work('OL34275257W', [edition('1', { coverUrl: 'https://' })], { title: 'Wellness', authors: ['Nathan Hill'] });
+      },
+      bulkImportBooks: async batch => {
+        if (!batch[0].workId) return { results: [{ status: 'needsLookup' }] };
+        writes.push(batch);
+        return { results: [{ status: 'historyOnly' }] };
+      },
+      getCatalogEditions: never,
+    });
+    assert.deepEqual(queries, [...(isbn.startsWith('978') ? [isbn] : []), { title: 'Wellness', author: 'Nathan Hill' }]);
+    assert.deepEqual(writes.map(batch => batch.map(row => row.workId)), [['OL34275257W']]);
+    assert.equal('coverUrl' in writes[0][0], false);
+    assert.equal(results[0].status, 'historyOnly');
+  }
 });
 
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
@@ -222,7 +249,7 @@ test('reports CSV and candidate metadata when no exact title and author match ex
 Original title,Jane Doe,B000BAD,paperback,read,Yes
 No results,Jane Doe,B000BAD,paperback,read,Yes`);
   const { results } = await run(rows, {
-    searchCatalog: async query => query === 'Original title' ? [
+    searchCatalog: async query => query.title === 'Original title' ? [
       ...work('a', [], { title: 'Different title', authors: ['Other Author', 'Second Author'] }),
       ...work('b', [], { title: 'Original title', authors: [] }),
     ] : [],
@@ -271,7 +298,7 @@ No match,Jane Doe,9780439064873,paperback,read,Yes`);
     operation: 'Catalog ISBN search', httpStatus: 503, message: 'Open Library is temporarily unavailable.', failed: true,
   });
   assert.match(results[1].message, /No catalog work matched/);
-  assert.deepEqual(calls, ['9780140328721', '9780439064873', 'No match']);
+  assert.deepEqual(calls, ['9780140328721', '9780439064873', { title: 'No match', author: 'Jane Doe' }]);
 });
 
 test('deduplicates confirmed memberships without skipping unresolved rows or a missing shelf entry', async () => {
@@ -407,10 +434,9 @@ test('exercises the original private StoryGraph export through stubs and asserts
       return { results: batch.map(row => ({ status: row.workId ? (row.isOwned ? 'libraryAndHistory' : 'historyOnly') : 'needsLookup' })) };
     },
     searchCatalog: async query => {
-      queries.add(query);
-      const valid = /^97[89]\d{10}$/.test(query);
-      if (valid) return work(`isbn-${query}`, [edition(query)], { title: 'Private ISBN match', authors: ['Private author'] });
-      return work(`title-${query}`, [], { title: query, authors: authorsByTitle.get(query) ?? [] });
+      queries.add(JSON.stringify(query));
+      return typeof query === 'string' ? work(`isbn-${query}`, [edition(query)], { title: 'Private ISBN match', authors: ['Private author'] })
+        : work(`title-${query.title}`, [], { title: query.title, authors: authorsByTitle.get(query.title) ?? [] });
     },
     getCatalogEditions: never,
   });

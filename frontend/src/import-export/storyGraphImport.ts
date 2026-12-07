@@ -28,7 +28,7 @@ type SuggestedFields = Pick<BulkImportRow, 'coverUrl' | 'pageCount' | 'format'>;
 type PreparedRow =
   | { kind: 'eligible'; canonical: string | null; lookupIsbn: string | null; isOwned: boolean; reading: ReadingHistoryInput }
   | { kind: 'invalid'; status: 'needsLookup' | 'failed'; message: string };
-type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields };
+type ResolvedWork = { workId: string; editionId?: string; suggestions: SuggestedFields; titleAuthorMatch?: true };
 type WorkResolution = { kind: 'resolved'; work: ResolvedWork } | { kind: 'unresolved'; reason: string };
 
 export type ImportCounts = Partial<Record<ImportStatus, number>> & { library: number; history: number };
@@ -247,9 +247,11 @@ function copyFields(row: StoryGraphRow): SuggestedFields & Pick<BulkImportRow, '
 }
 
 function bulkRow(row: StoryGraphRow, prepared: Extract<PreparedRow, { kind: 'eligible' }>, match?: ResolvedWork): BulkImportRow {
+  const copy = copyFields(row);
+  if (match?.titleAuthorMatch) delete copy.coverUrl;
   return {
     ...match?.suggestions,
-    ...copyFields(row),
+    ...copy,
     isbn: prepared.lookupIsbn,
     ...(match ? { workId: match.workId } : {}),
     ...(match?.editionId ? { editionId: match.editionId } : {}),
@@ -340,16 +342,23 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   if (!row.title.trim() || !row.authors.length) {
     return unresolved('A title and author are required when no work matches the ISBN.');
   }
-  const works = await track('Catalog title/author search', status => api.searchCatalog(row.title.trim(), signal, status),
+  const works = await track('Catalog title/author search', status => api.searchCatalog({ title: row.title.trim(), author: row.authors[0] }, signal, status),
     data => `Works returned: ${data.length}.`);
   searched.push(...works);
   const title = normalizeText(row.title);
-  const candidates = works.filter(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
-  const byWork = new Map(candidates.map(work => [work.workId, work]));
-  if (byWork.size === 0) return unresolved('No catalog work matched the exact title and author.');
-  if (byWork.size !== 1) return unresolved('More than one catalog work matched the exact title and author.');
-  const work = byWork.values().next().value as CatalogWork;
-  return { kind: 'resolved', work: { workId: work.workId, suggestions: fieldsFromEditions(work.editions ?? []) } };
+  const work = works.find(work => normalizeText(work.title) === title && compatibleAuthor(row.authors, work.authors));
+  if (!work) return unresolved('No catalog work matched the exact title and author.');
+  const editions = work.editions ?? [];
+  const suggestions = fieldsFromEditions(editions);
+  delete suggestions.coverUrl;
+  for (const edition of editions) {
+    const coverUrl = edition.coverUrl?.trim();
+    if (coverUrl && /^https:\/\//i.test(coverUrl) && URL.canParse(coverUrl)) {
+      suggestions.coverUrl = coverUrl;
+      break;
+    }
+  }
+  return { kind: 'resolved', work: { workId: work.workId, suggestions, titleAuthorMatch: true } };
 }
 
 async function resolveWork(api: LibraryApi, row: StoryGraphRow, canonical: string | null,

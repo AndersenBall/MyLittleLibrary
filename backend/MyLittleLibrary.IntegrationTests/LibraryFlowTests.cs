@@ -60,6 +60,18 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task StructuredSearchFindsWellnessWithoutWritingCatalogData()
+    {
+        await using var api = new ApiScenario("title:\"Wellness\" author:\"Nathan Hill\"");
+        var results = await GetJsonAsync(api.Client, "/api/catalog/search?title=Wellness&author=Nathan%20Hill");
+        var work = Assert.Single(results.EnumerateArray());
+        Assert.Equal("OL34275257W", work.GetProperty("workId").GetString());
+        Assert.Equal("Nathan Hill", work.GetProperty("authors")[0].GetString());
+        Assert.Single(api.Catalog.Requests);
+        Assert.Equal(0, await DocumentCountAsync(api));
+    }
+
+    [Fact]
     public async Task StoredWorkWithoutEditionsDoesNotFallBackToProviderSuggestions()
     {
         await using var api = new ApiScenario(Title);

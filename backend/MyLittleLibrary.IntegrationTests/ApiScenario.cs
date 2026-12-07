@@ -263,6 +263,8 @@ internal sealed class OpenLibraryHandler(string[] expectedQueries) : HttpMessage
         Assert.EndsWith(" language:eng", search, StringComparison.Ordinal);
         Assert.Equal(expected, search[..^" language:eng".Length]);
         if (FailSearches) throw new HttpRequestException("Simulated Open Library outage.");
+        if (expected == "title:\"Wellness\" author:\"Nathan Hill\"")
+            return Json("""{ "docs": [{ "key": "/works/OL34275257W", "title": "Wellness", "author_name": ["Nathan Hill"] }] }""");
         var format = SearchPhysicalFormat is null ? "" : $", \"format\": [{JsonSerializer.Serialize(SearchPhysicalFormat)}]";
         return Json($$"""
         { "docs": [{
