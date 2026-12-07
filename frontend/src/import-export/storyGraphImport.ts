@@ -147,18 +147,23 @@ function storyGraphFormat(value: string): BulkImportRow['format'] {
 
 function parseDates(value: string) {
   if (!value.trim()) return { startDate: null, finishDate: null, dateError: false };
-  const parts = value.trim().split('-').map(part => part.trim());
-  const dates = parts.map(part => {
-    const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(part);
-    if (!match) return null;
-    const [, year, month, day] = match;
-    const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
-    const iso = `${year}-${month}-${day}`;
-    return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+  const reads = value.split(',').map(read => {
+    const parts = read.trim().split('-').map(part => part.trim());
+    const dates = parts.map(part => {
+      const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(part);
+      if (!match) return null;
+      const [, year, month, day] = match;
+      const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
+      const iso = `${year}-${month}-${day}`;
+      return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+    });
+    if (parts.length > 2 || !dates[0] || (parts.length === 2 && parts[1] && !dates[1]) ||
+      (dates[1] && dates[0] > dates[1])) return null;
+    return parts.length === 1 ? { startDate: null, finishDate: dates[0] } : { startDate: dates[0], finishDate: dates[1] };
   });
-  if (dates.length > 2 || dates.some(date => !date) || (dates.length === 2 && dates[0]! > dates[1]!))
-    return { startDate: null, finishDate: null, dateError: true };
-  return { startDate: dates.length === 2 ? dates[0] : null, finishDate: dates.at(-1)!, dateError: false };
+  if (reads.some(read => !read)) return { startDate: null, finishDate: null, dateError: true };
+  // StoryGraph lists the most recent read first; one history entry stores that read.
+  return { ...reads[0]!, dateError: false };
 }
 
 export function parseStoryGraph(text: string): StoryGraphRow[] {

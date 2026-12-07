@@ -331,6 +331,25 @@ Bad date,Jane Doe,9780439064873,paperback,read,Yes,2026/02/30,0,http://not-https
   assert.match(results[1].message, /Dates Read/);
 });
 
+test('imports the first read from multiple date ranges and rejects malformed ranges', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?,Dates Read
+Reread,Jane Doe,9780140328721,ebook,read,Yes,"2023/09/22-2023/09/26, 2018/01/01"
+Open earlier read,Jane Doe,9780439064873,ebook,read,No,"2023/10/02-2023/10/02, 2022/11/18, 2021/01/01-"
+Invalid earlier read,Jane Doe,,ebook,read,Yes,"2023/10/02, 2022/02/30"
+Reversed,Jane Doe,,ebook,read,Yes,2023/10/02-2023/10/01`);
+  const batches = [];
+  const { results } = await run(rows, {
+    bulkImportBooks: async batch => { batches.push(batch); return { results: batch.map(() => ({ status: 'historyOnly' })) }; },
+    searchCatalog: never,
+    getCatalogEditions: never,
+  });
+  assert.deepEqual(batches[0].map(({ startDate, finishDate }) => ({ startDate, finishDate })), [
+    { startDate: '2023-09-22', finishDate: '2023-09-26' },
+    { startDate: '2023-10-02', finishDate: '2023-10-02' },
+  ]);
+  assert.deepEqual(results.map(result => result.status), ['historyOnly', 'historyOnly', 'failed', 'failed']);
+});
+
 test('forwards cancellation and does not report partial results', async () => {
   const controller = new AbortController();
   const rows = parseStoryGraph(fixture).slice(0, 1);
