@@ -308,6 +308,23 @@ function firstEditionCover(editions: CatalogEdition[]) {
     .find(url => url && /^https:\/\//i.test(url) && URL.canParse(url));
 }
 
+async function findEditionCover(api: LibraryApi, work: CatalogWork, signal: AbortSignal, track: TrackRequest, offset = 0) {
+  if (work.inLibrary || work.readingState) return;
+  try {
+    while (true) {
+      const page = await track(`Catalog edition covers (offset ${offset})`,
+        status => api.getCatalogEditions(work.workId, offset, signal, status, true),
+        data => `Editions returned: ${data.editions.length}.`);
+      const coverUrl = firstEditionCover(page.editions);
+      if (coverUrl || page.nextOffset == null || page.nextOffset <= offset) return coverUrl;
+      offset = page.nextOffset;
+    }
+  } catch {
+    signal.throwIfAborted();
+    // A cover is optional; the work can still be imported.
+  }
+}
+
 function compatibleAuthor(source: string[], candidate: string[]) {
   const normalizeName = (name: string) => normalizeText(name).replaceAll(' ', '');
   const candidateNames = new Set(candidate.map(normalizeName).filter(Boolean));
@@ -325,15 +342,20 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
     data => `Works returned: ${data.length}.`);
   searched.push(...works);
   const matches = exactIsbnMatches(works, canonical);
+  let browsedCover: string | undefined;
+  let coverOffset: number | null = 0;
   if (!matches.length) {
     // The search projection can be incomplete. Browse in result order until a work has an exact match.
     for (const work of works) {
       let offset = 0;
+      browsedCover = undefined;
       do {
         signal.throwIfAborted();
         const page = await track(`Catalog editions (${work.workId}, offset ${offset})`,
           status => api.getCatalogEditions(work.workId, offset, signal, status, true),
           data => `Editions returned: ${data.editions.length}.`);
+        browsedCover ??= firstEditionCover(page.editions);
+        coverOffset = page.nextOffset != null && page.nextOffset > offset ? page.nextOffset : null;
         matches.push(...page.editions
           .filter(edition => [...(edition.isbn10 ?? []), ...(edition.isbn13 ?? [])].some(value => isbn13(value) === canonical))
           .map(edition => ({ work, edition })));
@@ -348,7 +370,12 @@ async function findRemoteIsbn(api: LibraryApi, canonical: string, signal: AbortS
   const workId = first.work.workId;
   const editions = matches.filter(match => match.work.workId === workId).map(match => match.edition);
   const editionIds = [...new Set(editions.map(edition => edition.editionId))];
-  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions: fieldsFromEditions(editions) };
+  const suggestions = fieldsFromEditions(editions);
+  const coverUrl = firstEditionCover(editions) ?? firstEditionCover(first.work.editions ?? []) ?? browsedCover ??
+    (coverOffset !== null ? await findEditionCover(api, first.work, signal, track, coverOffset) : undefined);
+  if (coverUrl) suggestions.coverUrl = coverUrl;
+  else delete suggestions.coverUrl;
+  return { workId, editionId: editionIds.length === 1 ? editionIds[0] : undefined, suggestions };
 }
 
 async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: AbortSignal, track: TrackRequest, searched: CatalogWork[]): Promise<WorkResolution> {
@@ -397,23 +424,7 @@ async function findByTitleAuthor(api: LibraryApi, row: StoryGraphRow, signal: Ab
   const editions = edition ? [edition] : work.editions ?? [];
   const suggestions = fieldsFromEditions(editions);
   delete suggestions.coverUrl;
-  let coverUrl = firstEditionCover(editions);
-  if (!coverUrl && !edition && !work.inLibrary && !work.readingState) {
-    try {
-      let offset = 0;
-      while (!coverUrl) {
-        const page = await track(`Catalog edition covers (offset ${offset})`,
-          status => api.getCatalogEditions(work.workId, offset, signal, status, true),
-          data => `Editions returned: ${data.editions.length}.`);
-        coverUrl = firstEditionCover(page.editions);
-        if (page.nextOffset == null || page.nextOffset <= offset) break;
-        offset = page.nextOffset;
-      }
-    } catch {
-      signal.throwIfAborted();
-      // A cover is optional; the work can still be imported.
-    }
-  }
+  const coverUrl = firstEditionCover(editions) ?? (!edition ? await findEditionCover(api, work, signal, track) : undefined);
   if (coverUrl) suggestions.coverUrl = coverUrl;
   return { kind: 'resolved', work: { workId: work.workId, editionId: edition?.editionId, suggestions, titleAuthorMatch: true } };
 }

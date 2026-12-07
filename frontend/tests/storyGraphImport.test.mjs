@@ -327,6 +327,32 @@ test('finds the first valid cover on a later edition page before saving Triple-D
   }
 });
 
+test('keeps Wallbanger’s exact ISBN edition but uses a sibling edition cover when needed', async () => {
+  const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?\nWallbanger,Alice Clayton,9781623420024,paperback,read,No`);
+  const writes = [];
+  const exact = edition('9781623420024', { editionId: 'OL31050462M' });
+  const { results } = await run(rows, {
+    searchCatalog: async query => {
+      assert.equal(query, '9781623420024');
+      return work('OL19705364W', [exact], { title: 'Wallbanger', authors: ['Alice Clayton'] });
+    },
+    getCatalogEditions: async (id, offset) => {
+      assert.equal(id, 'OL19705364W');
+      assert.equal(offset, 0);
+      return { editions: [exact, edition('9781476741185', { coverUrl: 'https://covers.example/wallbanger.jpg' })], nextOffset: null };
+    },
+    bulkImportBooks: async ([row]) => {
+      if (!row.workId) return { results: [{ status: 'needsLookup' }] };
+      writes.push(row);
+      return { results: [{ status: 'historyOnly' }] };
+    },
+  });
+  assert.equal(results[0].status, 'historyOnly');
+  assert.deepEqual(writes.map(({ workId, editionId, coverUrl }) => ({ workId, editionId, coverUrl })), [
+    { workId: 'OL19705364W', editionId: 'OL31050462M', coverUrl: 'https://covers.example/wallbanger.jpg' },
+  ]);
+});
+
 test('reports CSV and candidate metadata when no exact title and author match exists', async () => {
   const rows = parseStoryGraph(`Title,Authors,ISBN/UID,Format,Read Status,Owned?
 Original title,Jane Doe,B000BAD,paperback,read,Yes
