@@ -13,6 +13,10 @@ const StatsPage = lazy(() => import('../stats/StatsPage'));
 const PAGE_SIZE = 25;
 const states = ['Read', 'ToBeRead', 'CurrentlyReading', 'DidNotFinish'] as const;
 const formats = ['Print', 'Ebook', 'Audiobook'] as const;
+const dateFilters = [
+  ['startedFrom', 'Started from'], ['startedTo', 'Started to'],
+  ['finishedFrom', 'Finished from'], ['finishedTo', 'Finished to'],
+] as const;
 type FilterState = Omit<GalleryQuery, 'view' | 'page' | 'pageSize'>;
 
 function routeFromLocation(): Route { return routeForPath(window.location.pathname); }
@@ -43,6 +47,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const [statsRevision, refreshStats] = useReducer((revision: number) => revision + 1, 0);
   const [pageRevision, refreshPage] = useReducer((revision: number) => revision + 1, 0);
   const [filters, setFilters] = useState<FilterState>({});
+  const [dateRevisions, setDateRevisions] = useState<Record<string, number>>({});
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -75,7 +80,16 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     return () => controller.abort();
   }, [api, statsRevision]);
   const updateFilter = (key: keyof FilterState, value: string) => { setFilters(current => ({ ...current, [key]: key === 'minRating' ? (value ? Number(value) : undefined) : (value || undefined) })); setPage(1); };
-  const clearFilters = () => { setFilters({}); setPage(1); };
+  // Recreate cleared date inputs to discard native picker edits that never reached React.
+  const clearDate = (key: typeof dateFilters[number][0]) => {
+    setDateRevisions(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
+    updateFilter(key, '');
+  };
+  const clearFilters = () => {
+    setDateRevisions(current => Object.fromEntries(dateFilters.map(([key]) => [key, (current[key] ?? 0) + 1])));
+    setFilters({});
+    setPage(1);
+  };
   const refreshGallery = () => { refreshPage(); refreshStats(); };
   const closeDetails = () => {
     setSelected(null);
@@ -90,13 +104,14 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
     </div>
     <div className="gallery-filters" role="group" aria-label="Filter books">
       <label>Status<select value={filters.state ?? ''} onChange={event => updateFilter('state', event.target.value)}><option value="">All statuses</option>{states.map(value => <option key={value} value={value}>{readingStateLabels[value]}</option>)}</select></label>
-      <label>Started from<input type="date" value={filters.startedFrom ?? ''} onChange={event => updateFilter('startedFrom', event.target.value)} /></label>
-      <label>Started to<input type="date" value={filters.startedTo ?? ''} onChange={event => updateFilter('startedTo', event.target.value)} /></label>
-      <label>Finished from<input type="date" value={filters.finishedFrom ?? ''} onChange={event => updateFilter('finishedFrom', event.target.value)} /></label>
-      <label>Finished to<input type="date" value={filters.finishedTo ?? ''} onChange={event => updateFilter('finishedTo', event.target.value)} /></label>
+      {dateFilters.map(([key, label]) => <div key={key} className="gallery-date-filter">
+        <label htmlFor={`gallery-${key}`}>{label}</label>
+        <button className="gallery-clear-date" type="button" aria-label={`Clear ${label.toLowerCase()} date`} onClick={() => clearDate(key)}>Clear</button>
+        <input key={dateRevisions[key] ?? 0} id={`gallery-${key}`} type="date" value={filters[key] ?? ''} onChange={event => updateFilter(key, event.target.value)} />
+      </div>)}
       <label>Format<select value={filters.format ?? ''} onChange={event => updateFilter('format', event.target.value)}><option value="">All formats</option>{formats.map(value => <option key={value} value={value}>{editionFormatLabel(value)}</option>)}</select></label>
       <label>Minimum stars<select value={filters.minRating?.toString() ?? ''} onChange={event => updateFilter('minRating', event.target.value)}><option value="">Any rating</option>{[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(value => <option key={value} value={value}>{value}+</option>)}</select></label>
-      {hasFilters && <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>}
+      <button className="button button-secondary" type="button" onClick={clearFilters}>Clear filters</button>
     </div>
     {invalidRange && <p className="status-panel error" role="alert">The end of each date range must be on or after its start.</p>}
     {!invalidRange && status === 'loading' && <div className="status-panel" role="status"><span className="spinner" />Loading your {collection}…</div>}
