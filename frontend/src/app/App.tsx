@@ -14,7 +14,6 @@ const PAGE_SIZE = 25;
 const states = ['Read', 'ToBeRead', 'CurrentlyReading', 'DidNotFinish'] as const;
 const formats = ['Print', 'Ebook', 'Audiobook'] as const;
 const dateFilters = [
-  ['startedFrom', 'Started from'], ['startedTo', 'Started to'],
   ['finishedFrom', 'Finished from'], ['finishedTo', 'Finished to'],
 ] as const;
 type FilterState = Omit<GalleryQuery, 'view' | 'page' | 'pageSize'>;
@@ -57,8 +56,7 @@ function Gallery({ navigate, api, readingHistory }: { navigate: (route: Route) =
   const collection: BookCollection = readingHistory ? 'reading history' : 'library';
   const view = readingHistory ? 'history' : 'library';
   const hasFilters = Object.values(filters).some(Boolean);
-  const invalidRange = (filters.startedFrom && filters.startedTo && filters.startedFrom > filters.startedTo) ||
-    (filters.finishedFrom && filters.finishedTo && filters.finishedFrom > filters.finishedTo);
+  const invalidRange = filters.finishedFrom && filters.finishedTo && filters.finishedFrom > filters.finishedTo;
   const filterError = invalidRange ? 'The end of each date range must be on or after its start.' : null;
   const lastPage = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
