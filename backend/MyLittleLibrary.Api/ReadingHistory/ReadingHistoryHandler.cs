@@ -6,7 +6,7 @@ using Raven.Client.Exceptions;
 
 public static class ReadingHistoryHandler
 {
-    internal static async Task<(LibraryBook Work, ReadingHistoryEntry Entry, bool Created, bool LibraryAdded, bool HistoryAdded)> SaveAsync(
+    internal static async Task<(LibraryBook Work, ReadingHistoryEntry Entry, bool Created, bool LibraryAdded, bool HistoryAdded)> SaveBookAsync(
         ReadingHistoryEntry requested, string? editionId, IDocumentStore store, OpenLibraryClient openLibrary,
         ILogger logger, CancellationToken ct)
     {
@@ -127,7 +127,7 @@ public static class ReadingHistoryHandler
             input.StartDate, finishDate);
         try
         {
-            var saved = await SaveAsync(entry, input.EditionId, store, catalog, logger, ct);
+            var saved = await SaveBookAsync(entry, input.EditionId, store, catalog, logger, ct);
             var result = saved.Entry.ToGallery(saved.Work);
             return saved.Created ? TypedResults.Created($"/api/reading-history/books/{workId}", result) : TypedResults.Ok(result);
         }
