@@ -5,14 +5,14 @@ using Xunit;
 
 namespace MyLittleLibrary.IntegrationTests;
 
-public sealed class SaveBookRetryTests
+public sealed class SaveBookConcurrencyTests
 {
     private const string WorkId = "OL10000W";
     private const string ReadingPath = "/api/reading-history/books";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task OptimisticRetryReusesFetchedProviderMetadata()
+    public async Task OptimisticConcurrencyReturnsConflictWithoutRetryAndRollsBackTheWholeSave()
     {
         await using var api = new ApiScenario();
         api.Catalog.EditionPages = [["OL100002M"], ["OL100004M"]];
@@ -49,9 +49,9 @@ public sealed class SaveBookRetryTests
             editionId = "OL100001M"
         }, Ct);
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(2, attempts);
-        Assert.Equal(1, committedBatches);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(1, attempts);
+        Assert.Equal(0, committedBatches);
         Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/search.json");
         Assert.Single(api.Catalog.Requests, uri => uri.AbsolutePath == "/books/OL100001M.json");
         Assert.Equal(["?limit=100&offset=0", "?limit=100&offset=1"], api.Catalog.Requests
@@ -59,13 +59,58 @@ public sealed class SaveBookRetryTests
             .Select(uri => uri.Query));
 
         using var verify = api.Store.OpenAsyncSession();
-        var work = await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct);
-        Assert.True(work.EditionsImported);
-        Assert.Equal("A description of the work.", work.Description);
+        Assert.Null(await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId(WorkId), Ct));
+        Assert.Empty(await verify.Advanced.LoadStartingWithAsync<ReadingHistoryEntry>("ReadingHistoryEntries/", token: Ct));
+        Assert.Empty(await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct));
+        Assert.NotNull(await verify.LoadAsync<LibraryBook>(guardId, Ct));
+        Assert.NotNull(await verify.LoadAsync<LibraryBook>(LibraryBook.DocumentId("OL20001W"), Ct));
+    }
+
+    [Fact]
+    public async Task CompleteCachedSaveSkipsProviderCallsAndLeavesTheExistingEntryUnchanged()
+    {
+        await using var api = new ApiScenario();
+        using (var seed = api.Store.OpenAsyncSession())
+        {
+            await seed.StoreAsync(new LibraryBook
+            {
+                WorkId = WorkId,
+                Title = "The Hobbit",
+                Authors = ["J. R. R. Tolkien"],
+                Subjects = [],
+                Series = [],
+                EditionsImported = true
+            }, LibraryBook.DocumentId(WorkId), Ct);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        using (var first = await api.Client.PostAsJsonAsync(ReadingPath, new
+        {
+            workId = WorkId,
+            inLibrary = true,
+            state = (ReadingState?)null,
+            coverUrl = "https://example.test/first.jpg",
+            pageCount = 336
+        }, Ct))
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
+        Assert.Empty(api.Catalog.Requests);
+        api.Catalog.FailSearches = true;
+        using var cached = await api.Client.PostAsJsonAsync(ReadingPath, new
+        {
+            workId = WorkId,
+            inLibrary = true,
+            state = (ReadingState?)null,
+            coverUrl = "https://example.test/second.jpg",
+            pageCount = 999
+        }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, cached.StatusCode);
+        Assert.Empty(api.Catalog.Requests);
+        using var verify = api.Store.OpenAsyncSession();
         var entry = Assert.Single(await verify.Advanced.LoadStartingWithAsync<ReadingHistoryEntry>("ReadingHistoryEntries/", token: Ct));
-        Assert.NotNull(entry.AddedToLibraryAt);
-        var editions = await verify.Advanced.LoadStartingWithAsync<LibraryEdition>("LibraryEditions/", token: Ct);
-        Assert.Equal(["OL100001M", "OL100002M", "OL100004M"], editions.Select(edition => edition.EditionId).Order(StringComparer.Ordinal));
-        Assert.Equal(EditionFormat.Audiobook, Assert.Single(editions, edition => edition.EditionId == "OL100001M").Format);
+        Assert.Equal(((string?)"https://example.test/first.jpg", (int?)336), (entry.CoverUrl, entry.PageCount));
     }
 }
