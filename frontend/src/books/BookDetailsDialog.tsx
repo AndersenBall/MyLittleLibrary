@@ -29,6 +29,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
   const ratingOpen = action.kind === 'edit-review' || action.kind === 'update-state' || action.kind === 'mark-read';
   const copyOpen = action.kind === 'edit-copy';
   const readingState = details?.readingState;
+  const libraryAddedDate = details?.addedToLibraryAt?.slice(0, 10);
 
   useEffect(() => {
     const modal = dialog.current!;
@@ -69,6 +70,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
       format: saved.format,
       isbn: saved.isbn,
       inLibrary: saved.addedToLibraryAt !== null,
+      addedToLibraryAt: saved.addedToLibraryAt,
       readingState: saved.readingState,
       rating: saved.rating ?? null,
       reviewComment: saved.reviewComment ?? null,
@@ -99,7 +101,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
         close();
         onRemove();
       } else if (target === 'library') {
-        setDetails({ ...details, inLibrary: false });
+        setDetails({ ...details, inLibrary: false, addedToLibraryAt: null });
         dismissAction();
         onChange({ addedToLibraryAt: null });
       } else {
@@ -170,6 +172,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
       <p className="book-details-author">{details.work.authors.join(', ') || 'Unknown author'}</p>
       <dl className="book-details-list">
         <dt>In your library</dt><dd>{details.inLibrary ? 'Yes' : 'No'}</dd>
+        {libraryAddedDate && <><dt>Date added to library</dt><dd><time dateTime={libraryAddedDate}>{libraryAddedDate}</time></dd></>}
         <dt>Reading state</dt><dd><button className="button button-secondary" type="button" disabled={busy} aria-haspopup="dialog"
           aria-label={`Reading state: ${readingState ? readingStateLabels[readingState] : 'Not recorded'}`}
           onClick={event => openEditor(readingState ? 'update-state' : 'mark-read', event.currentTarget)}>
@@ -202,6 +205,7 @@ export function BookDetailsDialog({ workId, title, api, collection, onClose, onR
     </>}
   </dialog>
   {copyOpen && details && <CopyDetailsDialog title={title} heading="Edit copy details" initial={details} suggestions={details.editions}
+    initialLibraryDate={libraryAddedDate}
     onClose={dismissAction} onSave={async copy => {
       const saved = await api.updateBookCopy(workId, copy);
       applySaved(saved);
