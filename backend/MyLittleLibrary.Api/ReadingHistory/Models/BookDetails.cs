@@ -6,6 +6,7 @@ public sealed class BookDetails
     public EditionFormat? Format { get; init; }
     public string? Isbn { get; init; }
     public required bool InLibrary { get; init; }
+    public DateTimeOffset? AddedToLibraryAt { get; init; }
     public required ReadingState? ReadingState { get; init; }
     public decimal? Rating { get; init; }
     public string? ReviewComment { get; init; }
@@ -23,6 +24,7 @@ public sealed class BookDetails
         Format = entry.Format,
         Isbn = entry.Isbn,
         InLibrary = entry.AddedToLibraryAt is not null,
+        AddedToLibraryAt = entry.AddedToLibraryAt,
         ReadingState = entry.State,
         Rating = entry.Rating,
         ReviewComment = entry.ReviewComment,

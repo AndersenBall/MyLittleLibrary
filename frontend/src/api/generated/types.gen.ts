@@ -11,6 +11,7 @@ export type BookDetails = {
     format?: EditionFormat | null;
     isbn?: string | null;
     inLibrary: boolean;
+    addedToLibraryAt?: string | null;
     readingState: ReadingState | null;
     rating?: number | null;
     reviewComment?: string | null;
@@ -102,13 +103,6 @@ export type CatalogWork = {
     readingState: ReadingState | null;
 };
 
-export type CopyDetails = {
-    coverUrl?: string | null;
-    pageCount?: number | null;
-    format?: EditionFormat | null;
-    isbn?: string | null;
-};
-
 export type EditionFormat = 'Print' | 'Ebook' | 'Audiobook';
 
 export type GenreCount = {
@@ -170,11 +164,20 @@ export type SaveBookRequest = {
     workId: string;
     editionId?: string | null;
     inLibrary: boolean;
+    libraryAddedDate?: string | null;
     state: ReadingState | null;
     rating?: number | null;
     reviewComment?: string | null;
     startDate?: string | null;
     finishDate?: string | null;
+};
+
+export type UpdateBookCopyRequest = {
+    coverUrl?: string | null;
+    pageCount?: number | null;
+    format?: EditionFormat | null;
+    isbn?: string | null;
+    libraryAddedDate?: string | null;
 };
 
 export type UpdateBookReadingStateRequest = {
@@ -416,7 +419,7 @@ export type UpdateBookReadingStateResponses = {
 export type UpdateBookReadingStateResponse = UpdateBookReadingStateResponses[keyof UpdateBookReadingStateResponses];
 
 export type UpdateBookCopyData = {
-    body: CopyDetails;
+    body: UpdateBookCopyRequest;
     path: {
         workId: string;
     };
