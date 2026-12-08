@@ -465,7 +465,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CopyDetails"
+                "$ref": "#/components/schemas/UpdateBookCopyRequest"
               }
             }
           },
@@ -749,6 +749,11 @@
           },
           "inLibrary": {
             "type": "boolean"
+          },
+          "addedToLibraryAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "readingState": {
             "anyOf": [
@@ -1197,39 +1202,6 @@
         },
         "additionalProperties": false
       },
-      "CopyDetails": {
-        "type": "object",
-        "properties": {
-          "coverUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "pageCount": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EditionFormat"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "type": "string",
-                "nullable": true
-              }
-            ]
-          },
-          "isbn": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "EditionFormat": {
         "enum": [
           "Print",
@@ -1486,6 +1458,11 @@
           "inLibrary": {
             "type": "boolean"
           },
+          "libraryAddedDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
           "state": {
             "anyOf": [
               {
@@ -1515,6 +1492,44 @@
             "nullable": true
           },
           "finishDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateBookCopyRequest": {
+        "type": "object",
+        "properties": {
+          "coverUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionFormat"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "type": "string",
+                "nullable": true
+              }
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true
+          },
+          "libraryAddedDate": {
             "type": "string",
             "format": "date",
             "nullable": true

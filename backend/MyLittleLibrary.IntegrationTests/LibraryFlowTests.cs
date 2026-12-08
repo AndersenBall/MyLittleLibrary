@@ -200,6 +200,53 @@ public sealed class LibraryFlowTests
     }
 
     [Fact]
+    public async Task LibraryDateDefaultsOnAddAndCanBeEditedOnlyForTheOwnersLibraryMembership()
+    {
+        await using var api = new ApiScenario();
+        await SeedWorkAsync(api);
+        var detailsPath = $"{ReadingPath}/{WorkId}";
+        var copyPath = $"{detailsPath}/copy";
+        using var bob = api.CreateClient("Bob");
+        using var supplied = await bob.PostAsJsonAsync(ReadingPath, new
+        {
+            workId = WorkId, inLibrary = true, state = (ReadingState?)null, libraryAddedDate = "2020-03-04"
+        }, Ct);
+        Assert.Equal(HttpStatusCode.Created, supplied.StatusCode);
+        var bobsDate = new DateTimeOffset(2020, 3, 4, 0, 0, 0, TimeSpan.Zero);
+        Assert.Equal(bobsDate, (await GetDetailsAsync(bob, WorkId)).AddedToLibraryAt);
+
+        await SaveAsync(api.Client, inLibrary: false, state: ReadingState.Read, pageCount: 300, rating: 4m);
+        using var rejected = await api.Client.PutAsJsonAsync(copyPath, new { libraryAddedDate = "2021-06-07", pageCount = 99 }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var historyOnly = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Null(historyOnly.AddedToLibraryAt);
+        Assert.Equal(300, historyOnly.PageCount);
+
+        var before = DateTimeOffset.UtcNow;
+        await SaveAsync(api.Client, inLibrary: true, state: null, expected: HttpStatusCode.OK);
+        var after = DateTimeOffset.UtcNow;
+        var defaulted = Assert.IsType<DateTimeOffset>((await GetDetailsAsync(api.Client, WorkId)).AddedToLibraryAt);
+        Assert.InRange(defaulted, before, after);
+        Assert.Equal(defaulted, Assert.Single(await GetEntriesAsync(api.Client)).AddedToLibraryAt);
+
+        using var edit = await api.Client.PutAsJsonAsync(copyPath, new { libraryAddedDate = "2021-06-07", pageCount = 300 }, Ct);
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        var editedDate = new DateTimeOffset(2021, 6, 7, 0, 0, 0, TimeSpan.Zero);
+        var saved = Assert.IsType<BookGalleryEntry>(await edit.Content.ReadFromJsonAsync<BookGalleryEntry>(Ct));
+        Assert.Equal(editedDate, saved.AddedToLibraryAt);
+        await SaveAsync(api.Client, inLibrary: true, state: null, expected: HttpStatusCode.OK);
+        using var copyOnly = await api.Client.PutAsJsonAsync(copyPath, new { pageCount = 301 }, Ct);
+        Assert.Equal(HttpStatusCode.OK, copyOnly.StatusCode);
+        var details = await GetDetailsAsync(api.Client, WorkId);
+        Assert.Equal(editedDate, details.AddedToLibraryAt);
+        Assert.Equal(301, details.PageCount);
+        Assert.Equal(ReadingState.Read, details.ReadingState);
+        Assert.Equal(4m, details.Rating);
+        Assert.Equal(editedDate, Assert.Single(await GetEntriesAsync(api.Client)).AddedToLibraryAt);
+        Assert.Equal(bobsDate, (await GetDetailsAsync(bob, WorkId)).AddedToLibraryAt);
+    }
+
+    [Fact]
     public async Task WarmWorkCreatesAreOwnerScopedAndDoNotUseTheCatalog()
     {
         await using var api = new ApiScenario();

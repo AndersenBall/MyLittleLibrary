@@ -1,5 +1,5 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import type { BulkImportRow, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, UpdateBookCopyRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import {
   bulkImportBooks, getBookDetails, getCatalogEditions as editions, getLibraryStats, listBooks,
   removeFromLibrary, removeReadingState, saveBook, searchCatalog as search, updateBookCopy,
@@ -7,8 +7,9 @@ import {
 } from './generated/sdk.gen';
 export type {
   BookDetails, BookGalleryEntry, BulkImportResult, BulkImportRow, BulkImportResponse,
-  CatalogEdition, CatalogWork, CopyDetails, EditionFormat, ReadingState,
+  CatalogEdition, CatalogWork, EditionFormat, ReadingState, UpdateBookCopyRequest,
 } from './generated/types.gen';
+export type CopyDetails = Omit<UpdateBookCopyRequest, 'libraryAddedDate'>;
 export type GalleryQuery = Omit<ListBooksData['query'], 'view' | 'state' | 'format' | 'minRating'> & {
   view: 'library' | 'history';
   state?: ReadingState;
@@ -71,7 +72,7 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async updateBookReview(workId: string, body: BookReview) {
       await updateBookReview({ client, path: { workId }, body, throwOnError: true });
     },
-    async updateBookCopy(workId: string, body: CopyDetails) {
+    async updateBookCopy(workId: string, body: UpdateBookCopyRequest) {
       return (await updateBookCopy({ client, path: { workId }, body, throwOnError: true })).data;
     },
   };

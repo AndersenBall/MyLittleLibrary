@@ -44,3 +44,8 @@ public class CopyDetails
         return true;
     }
 }
+
+public sealed class UpdateBookCopyRequest : CopyDetails
+{
+    public DateOnly? LibraryAddedDate { get; init; }
+}
