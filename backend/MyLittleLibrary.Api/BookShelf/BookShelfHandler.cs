@@ -27,7 +27,7 @@ public static class BookShelfHandler
     {
         using var session = store.OpenAsyncSession();
         var shelf = await session.LoadAsync<BookShelfDocument>(Id(user), ct);
-        return TypedResults.Ok<BookShelfPageSummary[]>([new("main", shelf?.Placements?.Length ?? 0), .. shelf?.Pages.Select(page => page.ToSummary()) ?? []]);
+        return TypedResults.Ok<BookShelfPageSummary[]>([BookShelfPageSummary.FromPlacements("main", shelf?.Placements ?? []), .. shelf?.Pages.Select(page => page.ToSummary()) ?? []]);
     }
 
     public static async Task<Results<Created<BookShelfPageSummary>, ProblemHttpResult>> CreatePage(
@@ -37,7 +37,7 @@ public static class BookShelfHandler
 
         using var session = store.OpenAsyncSession();
         var shelf = await LoadForWrite(session, user, ct);
-        var previous = shelf.Pages.LastOrDefault()?.ToSummary() ?? new("main", shelf.Placements?.Length ?? 0);
+        var previous = shelf.Pages.LastOrDefault()?.ToSummary() ?? BookShelfPageSummary.FromPlacements("main", shelf.Placements ?? []);
         if (!string.Equals(request.PreviousPageId, previous.Id, StringComparison.Ordinal))
             return TypedResults.Problem(detail: "The last shelf page has changed. Refresh and try again.", statusCode: 409);
         if (previous.PlacementCount < MinimumPlacementsForNextPage)
@@ -84,6 +84,18 @@ public static class BookShelfHandler
         var shelf = await LoadForWrite(session, user, ct);
         var page = pageId is null ? null : shelf.Pages.Find(item => item.PageId == pageId);
         if (pageId is not null && page is null) return TypedResults.Problem(detail: "Shelf not found.", statusCode: 404);
+        var oldPlacements = page is null ? shelf.Placements ?? [] : page.Placements;
+        var otherPlacements = shelf.Pages.Where(other => other != page).SelectMany(other => other.Placements);
+        if (page is not null) otherPlacements = otherPlacements.Concat(shelf.Placements ?? []);
+        var otherBooks = otherPlacements.Select(piece => piece.WorkId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var oldCounts = oldPlacements.Select(piece => piece.WorkId).OfType<string>()
+            .GroupBy(id => id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        // Existing duplicates may be moved or removed, but their count cannot increase.
+        foreach (var books in placements.Select(piece => piece.WorkId).OfType<string>().GroupBy(id => id, StringComparer.Ordinal))
+        {
+            var allowed = Math.Max(oldCounts.GetValueOrDefault(books.Key), otherBooks.Contains(books.Key) ? 0 : 1);
+            if (books.Count() > allowed) return Invalid("A book can only be placed once across your shelf pages.");
+        }
         var works = await LoadWorks(placements, session, ct);
         if (placements.Any(piece => piece.WorkId is { } id && works.GetValueOrDefault(LibraryBook.DocumentId(id)) is null))
             return Invalid("A referenced book does not exist in the catalog.");

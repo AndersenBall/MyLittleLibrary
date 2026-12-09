@@ -1175,6 +1175,7 @@
       },
       "BookShelfPageSummary": {
         "required": [
+          "bookWorkIds",
           "id",
           "placementCount"
         ],
@@ -1186,6 +1187,12 @@
           "placementCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "bookWorkIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
