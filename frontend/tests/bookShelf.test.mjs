@@ -8,6 +8,7 @@ const move = (index) => ({ from: 'shelf', index });
 const book = { workId: 'works/1', title: 'The Orchard', authors: ['A. Reader'], color: 'fern' };
 
 test('the starter shelf contains decorations but no books', () => {
+  assert.equal(starter.length, columns * 2);
   assert.deepEqual(starter.filter(Boolean), [sunrise, 'plant', 'candle', dusk]);
 });
 

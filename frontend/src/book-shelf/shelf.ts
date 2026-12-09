@@ -14,11 +14,11 @@ export const isBook = (piece: Piece | null): piece is Book => typeof piece === '
 export const label = (piece: Piece) => typeof piece === 'string' ? names[piece] : isBook(piece) ? piece.title : names[piece.kind];
 export const sunrise: Bookend = { kind: 'dawn', side: 'right' };
 export const dusk: Bookend = { kind: 'dusk', side: 'left' };
-export const columns = 10;
+export const columns = 14;
 export type Shelf = (Piece | null)[];
 export const starter: Shelf = [
-  sunrise, null, null, null, null, 'plant', null, null, null, null,
-  'candle', null, null, dusk, null, null, null, null, null, null,
+  sunrise, null, null, null, null, null, null, 'plant', null, null, null, null, null, null,
+  'candle', null, null, null, dusk, null, null, null, null, null, null, null, null, null,
 ];
 function orientBookend(slots: Shelf, index: number, piece: Bookend): Bookend {
   const left = index % columns > 0 && isBook(slots[index - 1]);

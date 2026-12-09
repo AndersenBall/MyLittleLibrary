@@ -47,7 +47,7 @@ main:has(> .shelf-page) { width: min(1480px, calc(100% - clamp(20px, 4vw, 48px))
 .shelf-spot:hover:not(:disabled), .shelf-spot[aria-pressed=true] { background: #fff5d492; }
 .shelf-spot[aria-pressed=true] { outline: 2px dashed #47634b; outline-offset: -3px; }
 .shelf-art { width: 100%; display: block; max-height: 100%; filter: drop-shadow(2px 2px 1px #60463125); }
-.shelf-open { align-self: center; border: 1px dashed currentColor; border-radius: 50%; width: 1.5em; line-height: 1.4; }
+.shelf-open { align-self: center; border: 1px dashed currentColor; border-radius: 50%; width: min(1.5em, 100%); aspect-ratio: 1; display: grid; place-items: center; line-height: 1; }
 .shelf-spot:disabled .shelf-open { opacity: .4; border-color: transparent; }
 .shelf-instructions { padding: 16px 2px; color: #425849; }
 .shelf-instructions p { margin: 0; }
