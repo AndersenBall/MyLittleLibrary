@@ -105,12 +105,16 @@ public sealed class BookShelfTests
             "fern", "moon", "honey", "navy", "teal", "burgundy", "plum", "ochre", "olive", "walnut",
             "cranberry", "indigo", "charcoal", "copper", "sage", "dusty-rose", "lavender", "sky", "marigold", "parchment"
         };
-        var placements = colors.Select((color, slot) => new { slot, kind = "book", workId = WorkId, color }).ToArray();
-
-        using var response = await api.Client.PutAsJsonAsync(Path, new { placements }, Ct);
-        var json = await ReadJsonAsync(response);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(colors, json.GetProperty("placements").EnumerateArray().Select(p => p.GetProperty("color").GetString()));
+        foreach (var color in colors)
+        {
+            using var response = await api.Client.PutAsJsonAsync(Path, new
+            {
+                placements = new[] { new BookShelfPlacement(0, "book", WorkId, color) }
+            }, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal(color, json.GetProperty("placements")[0].GetProperty("color").GetString());
+        }
     }
 
     [Fact]

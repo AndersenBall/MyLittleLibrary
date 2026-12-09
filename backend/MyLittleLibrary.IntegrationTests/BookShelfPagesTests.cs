@@ -251,6 +251,41 @@ public sealed class BookShelfPagesTests
             Assert.Equal(HttpStatusCode.Unauthorized, put.StatusCode);
     }
 
+    [Fact]
+    public async Task BookCanOnlyBePlacedOnceAcrossPagesUntilRemoved()
+    {
+        await using var api = new ApiScenario();
+        const string workId = "OL123W";
+        using (var session = api.Store.OpenAsyncSession())
+        {
+            await session.StoreAsync(new LibraryBook { WorkId = workId, Title = "Shelf book", Authors = [], Subjects = [], Series = [] }, LibraryBook.DocumentId(workId), Ct);
+            await session.SaveChangesAsync(Ct);
+        }
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(api.Client, MainPageId);
+        var book = new BookShelfPlacement(0, "book", workId, "fern");
+        async Task<HttpStatusCode> Save(HttpClient client, string path, params BookShelfPlacement[] placements)
+        {
+            using var response = await client.PutAsJsonAsync(path, new { placements }, Ct);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(api.Client, PrimaryPath, book, book with { Slot = 1 }));
+        Assert.Equal(HttpStatusCode.OK, await Save(api.Client, PrimaryPath, book));
+        Assert.Equal(HttpStatusCode.OK, await Save(api.Client, PrimaryPath, book with { Slot = 2 }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(api.Client, PagePath(page.Id), book));
+        AssertLayout(await GetJsonAsync(api.Client, PagePath(page.Id)), saved: true);
+        var pages = await GetJsonAsync(api.Client, PagesPath);
+        Assert.Equal(workId, Assert.Single(pages[0].GetProperty("bookWorkIds").EnumerateArray()).GetString());
+        Assert.Empty(pages[1].GetProperty("bookWorkIds").EnumerateArray());
+
+        using var otherOwner = api.CreateClient("Other reader");
+        Assert.Equal(HttpStatusCode.OK, await Save(otherOwner, PrimaryPath, book));
+        await SavePlacementsAsync(api.Client, PrimaryPath);
+        Assert.Equal(HttpStatusCode.OK, await Save(api.Client, PagePath(page.Id), book));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(api.Client, PrimaryPath, book));
+    }
+
     private static string PagePath(string pageId) => $"{PagesPath}/{pageId}";
 
     private static async Task<PageSummary> CreatePageAsync(HttpClient client, string previousPageId)
@@ -319,7 +354,7 @@ public sealed class BookShelfPagesTests
     {
         Assert.Equal(expectedId, value.GetProperty("id").GetString());
         Assert.Equal(expectedPlacementCount, value.GetProperty("placementCount").GetInt32());
-        Assert.Equal(new[] { "id", "placementCount" },
+        Assert.Equal(new[] { "id", "placementCount", "bookWorkIds" },
             value.EnumerateObject().Select(property => property.Name));
     }
 

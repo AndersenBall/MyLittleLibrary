@@ -13,7 +13,11 @@ type ShelfApi = Pick<LibraryApi, 'listBooks' | 'getBookShelf' | 'saveBookShelf'>
 const shelfFromLocation = () => new URLSearchParams(window.location.search).get('shelf') ?? 'main';
 const shelfHref = (id: string) => id === 'main' ? paths.bookShelf : `${paths.bookShelf}?shelf=${encodeURIComponent(id)}`;
 const minItemsForNextPage = 5;
-type UpdateCount = (id: string, count: number) => void;
+type UpdatePage = (page: BookShelfPageSummary) => void;
+const summarize = (id: string, placements: { workId?: string | null }[]): BookShelfPageSummary => ({
+  id, placementCount: placements.length,
+  bookWorkIds: [...new Set(placements.flatMap(piece => piece.workId ? [piece.workId] : []))],
+});
 
 export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi, 'listBookShelfPages' | 'createBookShelfPage'> }) {
   const [pages, setPages] = useState<BookShelfPageSummary[] | 'error' | null>(null);
@@ -27,8 +31,8 @@ export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi
   const atEnd = Array.isArray(pages) && pageIndex === pages.length - 1 && pageIndex >= 0;
   const canCreate = atEnd && pages[pageIndex].placementCount >= minItemsForNextPage;
 
-  const updateCount = useCallback<UpdateCount>((id, placementCount) => {
-    setPages(current => Array.isArray(current) ? current.map(page => page.id === id ? { ...page, placementCount } : page) : current);
+  const updatePage = useCallback<UpdatePage>(updated => {
+    setPages(current => Array.isArray(current) ? current.map(page => page.id === updated.id ? updated : page) : current);
   }, []);
 
   useEffect(() => {
@@ -84,13 +88,15 @@ export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi
         {atEnd && !canCreate && <p className="shelf-page-hint">Put at least 5 items on this shelf to unlock the next page.</p>}
         {createError && <p className="shelf-page-hint" role="alert">{createError}</p>}
       </div>
-      {pageIndex >= 0 ? <ShelfLoader key={pageId} api={api} pageId={pageId} updateCount={updateCount} />
+      {pageIndex >= 0 ? <ShelfLoader key={pageId} api={api} pageId={pageId} updatePage={updatePage} shelvedBookIds={pages?.flatMap(page => page.bookWorkIds) ?? []} />
         : <p className="status-panel" role="status">That shelf isn’t available. Choose one of your shelves above.</p>}
     </>}
   </section>;
 }
 
-function ShelfLoader({ api, pageId, updateCount }: { api: ShelfApi; pageId: string; updateCount: UpdateCount }) {
+type EditorProps = { api: ShelfApi; pageId: string; updatePage: UpdatePage; shelvedBookIds: string[] };
+
+function ShelfLoader({ api, pageId, updatePage, shelvedBookIds }: EditorProps) {
   const [loaded, setLoaded] = useState<Shelf | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -99,12 +105,12 @@ function ShelfLoader({ api, pageId, updateCount }: { api: ShelfApi; pageId: stri
     void api.getBookShelf(pageId, controller.signal).then(data => {
       if (controller.signal.aborted) return;
       setLoaded(shelfFromLayout(data));
-      updateCount(pageId, data.placements.length);
+      updatePage(summarize(pageId, data.placements));
     }).catch(() => { if (!controller.signal.aborted) setLoaded('error'); });
     return () => controller.abort();
-  }, [api, attempt, pageId, updateCount]);
+  }, [api, attempt, pageId, updatePage]);
 
-  if (loaded && loaded !== 'error') return <ShelfEditor api={api} pageId={pageId} initialSlots={loaded} updateCount={updateCount} />;
+  if (loaded && loaded !== 'error') return <ShelfEditor api={api} pageId={pageId} initialSlots={loaded} updatePage={updatePage} shelvedBookIds={shelvedBookIds} />;
   return <>
     {loaded === 'error' ? <div className="status-panel error" role="alert">
       Couldn’t load your shelf. <button className="button button-secondary" onClick={() => { setLoaded(null); setAttempt(n => n + 1); }}>Retry</button>
@@ -112,7 +118,7 @@ function ShelfLoader({ api, pageId, updateCount }: { api: ShelfApi; pageId: stri
   </>;
 }
 
-function ShelfEditor({ api, pageId, initialSlots, updateCount }: { api: ShelfApi; pageId: string; initialSlots: Shelf; updateCount: UpdateCount }) {
+function ShelfEditor({ api, pageId, initialSlots, updatePage, shelvedBookIds }: EditorProps & { initialSlots: Shelf }) {
   const [slots, setSlots] = useState(initialSlots);
   const [selection, select] = useState<Selection | null>(null);
   const [message, setMessage] = useState('Choose a piece from the tray, or pick up one on the shelf.');
@@ -120,18 +126,19 @@ function ShelfEditor({ api, pageId, initialSlots, updateCount }: { api: ShelfApi
   const saving = saveStatus === 'saving';
   const holding = selection?.from === 'tray' ? selection.piece : selection && slots[selection.index];
   const full = !slots.includes(null);
+  const excludedBooks = new Set([...shelvedBookIds, ...slots.filter(isBook).map(book => book.workId)]);
 
   const save = useCallback(async (next: Shelf) => {
     setSaveStatus('saving');
     try {
       const body = shelfSaveRequest(next);
       await api.saveBookShelf(pageId, body);
-      updateCount(pageId, body.placements.length);
+      updatePage(summarize(pageId, body.placements));
       setSaveStatus('saved');
     } catch (error) {
       setSaveStatus({ error: apiMessage(error, 'Couldn’t save your shelf.') });
     }
-  }, [api, pageId, updateCount]);
+  }, [api, pageId, updatePage]);
 
   function chooseSpot(index: number) {
     if (saving) return;
@@ -189,7 +196,7 @@ function ShelfEditor({ api, pageId, initialSlots, updateCount }: { api: ShelfApi
         </div>
       </section>
       <aside className="shelf-tray" aria-label="Decorating tray"><p className="eyebrow">The collection</p><h2>Decorating tray</h2><p>{full ? 'Shelf full. Remove a piece to make room.' : 'Pick a piece, then choose its spot.'}</p>
-        <LibraryBookPicker api={api} disabled={full || saving} selectedId={selection?.from === 'tray' && isBook(selection.piece) ? selection.piece.workId : undefined} onPick={book => select({ from: 'tray', piece: { ...book, color: spineColors[Math.floor(Math.random() * spineColors.length)] } })} />
+        <LibraryBookPicker api={api} excludedBooks={excludedBooks} disabled={full || saving} selectedId={selection?.from === 'tray' && isBook(selection.piece) ? selection.piece.workId : undefined} onPick={book => select({ from: 'tray', piece: { ...book, color: spineColors[Math.floor(Math.random() * spineColors.length)] } })} />
         {Object.entries(tray).map(([group, items]) => <fieldset key={group}><legend>{group}</legend><div className="shelf-choices">{items.map(piece => <button key={label(piece)} type="button" disabled={full || saving} aria-pressed={selection?.from === 'tray' && selection.piece === piece} onClick={() => select({ from: 'tray', piece })}><PieceArt piece={piece} /><span>{label(piece)}</span></button>)}</div></fieldset>)}
       </aside>
     </div>
