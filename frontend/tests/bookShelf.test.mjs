@@ -1,39 +1,46 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bookendSide, columns, place, starter } from '../src/book-shelf/shelf.ts';
+import { columns, dusk, orientBookends, place, starter, sunrise } from '../src/book-shelf/shelf.ts';
 
 const empty = () => Array(columns * 2).fill(null);
 const add = (piece) => ({ from: 'tray', piece });
 const move = (index) => ({ from: 'shelf', index });
-const book = { workId: 'works/1', title: 'The Orchard', authors: ['A. Reader'] };
+const book = { workId: 'works/1', title: 'The Orchard', authors: ['A. Reader'], color: 'fern' };
 
 test('the starter shelf contains decorations but no books', () => {
-  assert.deepEqual(starter.filter(Boolean), ['dawn', 'plant', 'candle', 'dusk']);
+  assert.deepEqual(starter.filter(Boolean), [sunrise, 'plant', 'candle', dusk]);
 });
 
 test('a library spine takes one slot; adjacent books keep their identities when swapped', () => {
-  const other = { ...book, workId: 'works/2' };
+  const other = { ...book, color: 'moon' };
   const shelf = place(place(empty(), add(book), 0), add(other), 1);
   assert.deepEqual(place(shelf, move(0), 1).slice(0, 2), [other, book]);
   assert.deepEqual(shelf.slice(0, 2), [book, other]);
 });
 
 test('a bookend fits in one slot, including at the end of a row', () => {
-  for (const end of ['dawn', 'dusk']) {
+  for (const end of [sunrise, dusk]) {
     const shelf = place(empty(), add(end), columns - 1);
     assert.equal(place(shelf, add(book), columns - 1), null);
     const adjacent = place(shelf, add(book), columns - 2);
     const swapped = place(adjacent, move(columns - 1), columns - 2);
-    assert.deepEqual(swapped.slice(columns - 2, columns + 1), [end, book, null]);
+    assert.deepEqual(swapped.slice(columns - 2, columns + 1), [{ ...end, side: 'right' }, book, null]);
   }
 });
 
-test('the flat edge follows books on the same row, including when flanked', () => {
-  const left = place(empty(), add(book), 1);
-  const right = place(empty(), add(book), 3);
-  assert.equal(bookendSide(left, 2, 'dawn'), 'left');
-  assert.equal(bookendSide(right, 2, 'dusk'), 'right');
-  assert.equal(bookendSide(place(left, add(book), 3), 2, 'dusk'), 'both');
-  assert.equal(bookendSide(place(empty(), add(book), columns), columns - 1, 'dusk'), 'left');
-  assert.equal(bookendSide(place(empty(), add(book), columns - 1), columns, 'dawn'), 'right');
+test('a flanked bookend remembers whichever side it faced before the second book', () => {
+  for (const [end, first, second, side, opposite] of [[sunrise, 1, 3, 'left', 'right'], [dusk, 3, 1, 'right', 'left']]) {
+    const single = place(place(empty(), add(end), 2), add(book), first);
+    assert.equal(single[2].side, side);
+    const flanked = place(single, add(book), second);
+    assert.equal(flanked[2].side, side);
+    const removed = orientBookends(flanked.map((piece, index) => index === first ? null : piece));
+    assert.equal(removed[2].side, opposite);
+    assert.equal(place(removed, add(book), first)[2].side, opposite);
+  }
+});
+
+test('bookends ignore books on the next and previous rows', () => {
+  assert.equal(place(place(empty(), add(dusk), columns - 1), add(book), columns)[columns - 1].side, 'left');
+  assert.equal(place(place(empty(), add(sunrise), columns), add(book), columns - 1)[columns].side, 'right');
 });
