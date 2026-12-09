@@ -1,3 +1,5 @@
+import type { BookShelfLayout, SaveBookShelfRequest } from '../api/api';
+
 export const names = {
   plant: 'Potted fern', candle: 'Amber candle', dawn: 'Sunrise bookend', dusk: 'Dusk bookend',
   cat: 'Ceramic cat', mushroom: 'Tiny mushroom',
@@ -20,6 +22,36 @@ export const starter: Shelf = [
   sunrise, null, null, null, null, null, null, 'plant', null, null, null, null, null, null,
   'candle', null, null, null, dusk, null, null, null, null, null, null, null, null, null,
 ];
+
+export function shelfFromLayout(layout: BookShelfLayout): Shelf {
+  if (!layout.saved) return starter;
+  const slots: Shelf = Array(columns * 2).fill(null);
+  for (const { slot, kind, workId, title, authors, color, side } of layout.placements) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= slots.length || slots[slot]) throw new Error('Invalid shelf slot.');
+    if (kind === 'book' && workId) {
+      const binding = spineColors.find(value => value === color);
+      if (!binding) throw new Error('Unknown spine color.');
+      slots[slot] = { workId, title: title ?? 'Unavailable book', authors: authors ?? [], color: binding };
+    } else if ((kind === 'dawn' || kind === 'dusk') && (side === 'left' || side === 'right')) {
+      slots[slot] = { kind, side };
+    } else if (kind === 'plant' || kind === 'candle' || kind === 'cat' || kind === 'mushroom') {
+      slots[slot] = kind;
+    } else throw new Error('Unknown shelf piece.');
+  }
+  return slots;
+}
+
+export function shelfSaveRequest(slots: Shelf): SaveBookShelfRequest {
+  const placements: SaveBookShelfRequest['placements'] = [];
+  slots.forEach((piece, slot) => {
+    if (!piece) return;
+    if (typeof piece === 'string') placements.push({ slot, kind: piece });
+    else if (isBook(piece)) placements.push({ slot, kind: 'book', workId: piece.workId, color: piece.color });
+    else placements.push({ slot, kind: piece.kind, side: piece.side });
+  });
+  return { placements };
+}
+
 function orientBookend(slots: Shelf, index: number, piece: Bookend): Bookend {
   const left = index % columns > 0 && isBook(slots[index - 1]);
   const right = index % columns < columns - 1 && isBook(slots[index + 1]);

@@ -1,12 +1,12 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, SaveBookShelfRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import {
-  bulkImportBooks, getBookDetails, getCatalogEditions as editions, getLibraryStats, listBooks,
+  bulkImportBooks, getBookDetails, getBookShelf, getCatalogEditions as editions, getLibraryStats, listBooks,
   removeFromLibrary, removeReadingState, saveBook, searchCatalog as search, updateBookCopy,
-  updateBookReadingState, updateBookReview,
+  saveBookShelf, updateBookReadingState, updateBookReview,
 } from './generated/sdk.gen';
 export type {
-  BookDetails, BookGalleryEntry, BulkImportResult, BulkImportRow, BulkImportResponse,
+  BookDetails, BookGalleryEntry, BookShelfLayout, SaveBookShelfRequest, BulkImportResult, BulkImportRow, BulkImportResponse,
   CatalogEdition, CatalogWork, CopyDetails, EditionFormat, ReadingState,
 } from './generated/types.gen';
 export type GalleryQuery = Omit<ListBooksData['query'], 'view' | 'state' | 'format' | 'minRating'> & {
@@ -32,6 +32,7 @@ function observeStatus(onStatus?: StatusObserver): typeof fetch | undefined {
 
 export function createLibraryApi(getAccessToken?: () => Promise<string>) {
   const client = createClient({ baseUrl: window.location.origin, cache: 'no-store', redirect: 'error' });
+  let pendingShelfSave: Promise<unknown> | undefined;
   // The API's fallback authorization policy applies even without per-route OpenAPI security metadata.
   if (getAccessToken) client.interceptors.request.use(async request => {
     request.headers.set('Authorization', `Bearer ${await getAccessToken()}`);
@@ -49,6 +50,17 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     },
     async getStats(signal?: AbortSignal) {
       return (await getLibraryStats({ client, signal, throwOnError: true })).data;
+    },
+    async getBookShelf(signal: AbortSignal) {
+      // Reopening the tab must not load a layout older than an in-flight save.
+      await pendingShelfSave?.catch(() => undefined);
+      return (await getBookShelf({ client, signal, throwOnError: true })).data;
+    },
+    async saveBookShelf(body: SaveBookShelfRequest) {
+      const request = saveBookShelf({ client, body, keepalive: true, throwOnError: true });
+      pendingShelfSave = request;
+      try { await request; }
+      finally { if (pendingShelfSave === request) pendingShelfSave = undefined; }
     },
     async getBookDetails(workId: string, signal?: AbortSignal) {
       return (await getBookDetails({ client, path: { workId }, signal, throwOnError: true })).data;

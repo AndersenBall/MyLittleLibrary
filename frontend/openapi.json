@@ -5,6 +5,64 @@
     "version": "1.0"
   },
   "paths": {
+    "/api/book-shelf": {
+      "get": {
+        "tags": [
+          "Book Shelf"
+        ],
+        "operationId": "getBookShelf",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookShelfLayout"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Book Shelf"
+        ],
+        "operationId": "saveBookShelf",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBookShelfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookShelfLayout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/catalog/search": {
       "get": {
         "tags": [
@@ -912,6 +970,94 @@
         },
         "additionalProperties": false
       },
+      "BookShelfLayout": {
+        "required": [
+          "placements",
+          "saved"
+        ],
+        "type": "object",
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookShelfPlacedPiece"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookShelfPlacedPiece": {
+        "required": [
+          "kind",
+          "slot"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "workId": {
+            "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "side": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookShelfPlacement": {
+        "required": [
+          "kind",
+          "slot"
+        ],
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "workId": {
+            "type": "string",
+            "nullable": true
+          },
+          "color": {
+            "type": "string",
+            "nullable": true
+          },
+          "side": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "BulkImportRequest": {
         "required": [
           "rows"
@@ -1522,6 +1668,21 @@
         },
         "additionalProperties": false
       },
+      "SaveBookShelfRequest": {
+        "required": [
+          "placements"
+        ],
+        "type": "object",
+        "properties": {
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookShelfPlacement"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateBookReadingStateRequest": {
         "required": [
           "state"
@@ -1588,6 +1749,9 @@
     }
   },
   "tags": [
+    {
+      "name": "Book Shelf"
+    },
     {
       "name": "Catalog"
     },

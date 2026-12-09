@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { columns, dusk, orientBookends, place, starter, sunrise } from '../src/book-shelf/shelf.ts';
+import { columns, dusk, orientBookends, place, shelfFromLayout, shelfSaveRequest, starter, sunrise } from '../src/book-shelf/shelf.ts';
 
 const empty = () => Array(columns * 2).fill(null);
 const add = (piece) => ({ from: 'tray', piece });
@@ -44,4 +44,23 @@ test('a flanked bookend remembers whichever side it faced before the second book
 test('bookends ignore books on the next and previous rows', () => {
   assert.equal(place(place(empty(), add(dusk), columns - 1), add(book), columns)[columns - 1].side, 'left');
   assert.equal(place(place(empty(), add(sunrise), columns), add(book), columns - 1)[columns].side, 'right');
+});
+
+test('a saved shelf restores sparse positions, colors and the bookend’s remembered side', () => {
+  const slots = empty();
+  slots[1] = book;
+  slots[2] = { ...sunrise, side: 'left' };
+  slots[3] = { ...book, color: 'parchment' };
+  slots[columns * 2 - 1] = 'mushroom';
+  const { placements } = shelfSaveRequest(slots);
+  assert.deepEqual(placements, [
+    { slot: 1, kind: 'book', workId: book.workId, color: 'fern' },
+    { slot: 2, kind: 'dawn', side: 'left' },
+    { slot: 3, kind: 'book', workId: book.workId, color: 'parchment' },
+    { slot: 27, kind: 'mushroom' },
+  ]);
+  assert.deepEqual(shelfFromLayout({ saved: true, placements: placements.map(piece => piece.kind === 'book'
+    ? { ...piece, title: book.title, authors: book.authors } : piece) }), slots);
+  assert.deepEqual(shelfFromLayout({ saved: true, placements: [] }), empty());
+  assert.deepEqual(shelfFromLayout({ saved: false, placements: [] }), starter);
 });

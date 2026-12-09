@@ -42,6 +42,29 @@ export type BookGalleryPage = {
     totalCount: number;
 };
 
+export type BookShelfLayout = {
+    saved: boolean;
+    placements: Array<BookShelfPlacedPiece>;
+};
+
+export type BookShelfPlacedPiece = {
+    slot: number;
+    kind: string;
+    workId?: string | null;
+    color?: string | null;
+    side?: string | null;
+    title?: string | null;
+    authors?: Array<string> | null;
+};
+
+export type BookShelfPlacement = {
+    slot: number;
+    kind: string;
+    workId?: string | null;
+    color?: string | null;
+    side?: string | null;
+};
+
 export type BulkImportRequest = {
     rows: Array<BulkImportRow>;
 };
@@ -177,6 +200,10 @@ export type SaveBookRequest = {
     finishDate?: string | null;
 };
 
+export type SaveBookShelfRequest = {
+    placements: Array<BookShelfPlacement>;
+};
+
 export type UpdateBookReadingStateRequest = {
     rating?: number | null;
     reviewComment?: string | null;
@@ -191,6 +218,47 @@ export type UpdateBookReviewRequest = {
     startDate?: string | null;
     finishDate?: string | null;
 };
+
+export type GetBookShelfData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/book-shelf';
+};
+
+export type GetBookShelfResponses = {
+    /**
+     * OK
+     */
+    200: BookShelfLayout;
+};
+
+export type GetBookShelfResponse = GetBookShelfResponses[keyof GetBookShelfResponses];
+
+export type SaveBookShelfData = {
+    body: SaveBookShelfRequest;
+    path?: never;
+    query?: never;
+    url: '/api/book-shelf';
+};
+
+export type SaveBookShelfErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+};
+
+export type SaveBookShelfError = SaveBookShelfErrors[keyof SaveBookShelfErrors];
+
+export type SaveBookShelfResponses = {
+    /**
+     * OK
+     */
+    200: BookShelfLayout;
+};
+
+export type SaveBookShelfResponse = SaveBookShelfResponses[keyof SaveBookShelfResponses];
 
 export type SearchCatalogData = {
     body?: never;

@@ -92,6 +92,11 @@ api.MapGet("/stats", StatsHandler.GetStats)
     .WithName("getLibraryStats")
     .WithTags("Stats");
 
+var bookShelf = api.MapGroup("/book-shelf").WithTags("Book Shelf");
+bookShelf.MapGet("", BookShelfHandler.Get).WithName("getBookShelf");
+bookShelf.MapPut("", BookShelfHandler.Save).WithName("saveBookShelf")
+    .ProducesProblem(StatusCodes.Status400BadRequest);
+
 app.Run();
 
 public partial class Program { }
