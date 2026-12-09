@@ -7,6 +7,7 @@ import { Cover } from '../books/Cover';
 import { editionFormatLabel } from '../books/editionFormatLabel';
 import ImportExportPage from '../import-export/ImportExportPage';
 import AddBooks from './AddBooks';
+import BookShelfPage from '../book-shelf/BookShelfPage';
 import { paths, routeForPath, type Route } from './routes';
 
 const StatsPage = lazy(() => import('../stats/StatsPage'));
@@ -29,6 +30,7 @@ function Shell({ route, navigate, signOut, children }: { route: Route; navigate:
         <nav aria-label="Primary navigation">
           <a className={route === 'library' ? 'active' : ''} aria-current={route === 'library' ? 'page' : undefined} href={paths.library} onClick={(event) => { event.preventDefault(); navigate('library'); }}>My Library</a>
           <a className={route === 'read' ? 'active' : ''} aria-current={route === 'read' ? 'page' : undefined} href={paths.read} onClick={(event) => { event.preventDefault(); navigate('read'); }}>Reading History</a>
+          <a className={route === 'bookShelf' ? 'active' : ''} aria-current={route === 'bookShelf' ? 'page' : undefined} href={paths.bookShelf} onClick={(event) => { event.preventDefault(); navigate('bookShelf'); }}>Book Shelf</a>
           <a className={route === 'stats' ? 'active' : ''} aria-current={route === 'stats' ? 'page' : undefined} href={paths.stats} onClick={(event) => { event.preventDefault(); navigate('stats'); }}>Stats</a>
           <a className={route === 'add' ? 'active' : ''} aria-current={route === 'add' ? 'page' : undefined} href={paths.add} onClick={(event) => { event.preventDefault(); navigate('add'); }}>Add Books</a>
           {signOut && <button className="button button-secondary" type="button" onClick={signOut}>Sign out</button>}
@@ -145,5 +147,5 @@ export default function App({ api, signOut }: { api: LibraryApi; signOut?: () =>
   useEffect(() => { const onPop = () => setRoute(routeFromLocation()); window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
   const navigate = useCallback((next: Route) => { const path = paths[next]; if (window.location.pathname !== path) window.history.pushState({}, '', path); setRoute(next); window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
   if (route === 'statsSlideshow') return <Suspense fallback={<main className="stats-slideshow" role="status">Loading your stats…</main>}><StatsPage api={api} slideshow /></Suspense>;
-  return <Shell route={route} navigate={navigate} signOut={signOut}>{route === 'stats' ? <Suspense fallback={<div className="page" role="status">Loading Stats…</div>}><StatsPage api={api} /></Suspense> : route === 'add' ? <AddBooks navigate={navigate} api={api} /> : route === 'importExport' ? <ImportExportPage api={api} /> : <Gallery key={route} readingHistory={route === 'read'} navigate={navigate} api={api} />}</Shell>;
+  return <Shell route={route} navigate={navigate} signOut={signOut}>{route === 'bookShelf' ? <BookShelfPage /> : route === 'stats' ? <Suspense fallback={<div className="page" role="status">Loading Stats…</div>}><StatsPage api={api} /></Suspense> : route === 'add' ? <AddBooks navigate={navigate} api={api} /> : route === 'importExport' ? <ImportExportPage api={api} /> : <Gallery key={route} readingHistory={route === 'read'} navigate={navigate} api={api} />}</Shell>;
 }
