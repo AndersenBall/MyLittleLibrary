@@ -1,7 +1,7 @@
 import type { Piece } from './shelf';
 
 // A shared baseline keeps the miniatures resting on the wood in every spot.
-export default function PieceArt({ piece }: { piece: Piece }) {
+export default function PieceArt({ piece, flatSide }: { piece: Piece; flatSide?: 'left' | 'right' | 'both' }) {
   let art;
   if (typeof piece !== 'string') {
     const binding = ['fern', 'moon', 'honey'][piece.title.length % 3];
@@ -15,10 +15,14 @@ export default function PieceArt({ piece }: { piece: Piece }) {
     art = <><circle cx="32" cy="42" r="23" fill="#ffe3a2" opacity=".32" /><path d="M32 51q-10-4 0-19 9 14 0 19" fill="#e9a23c" /><path d="M32 54v-7" stroke="#67412e" strokeWidth="2" /><rect x="16" y="53" width="32" height="35" rx="5" fill="#ac653c" /><ellipse cx="32" cy="54" rx="16" ry="3" fill="#f2d9a7" /><rect x="20" y="62" width="24" height="16" rx="2" fill="#f1deba" /><path d="m32 65 3 5-3 5-3-5z" fill="#a16a38" /></>;
   } else {
     const sunrise = piece === 'dawn';
-    art = <g transform={sunrise ? undefined : 'translate(64 0) scale(-1 1)'}>
-      <path d="M8 80a42 42 0 0 1 42-42v42z" fill={sunrise ? '#bd7957' : '#687283'} />
-      <path d="M16 79a34 34 0 0 1 33-33m-25 33a26 26 0 0 1 25-25m-17 25a18 18 0 0 1 17-17" stroke={sunrise ? '#f5cb91' : '#cdd5cf'} strokeWidth="3" fill="none" /><rect x="5" y="80" width="49" height="8" rx="2" fill={sunrise ? '#89573f' : '#475463'} />
-    </g>;
+    const side = flatSide ?? (sunrise ? 'right' : 'left');
+    return <svg className="shelf-art shelf-bookend" aria-hidden="true" viewBox="0 0 64 64">
+      <g transform={side === 'left' ? 'translate(64 0) scale(-1 1)' : undefined}>
+        <path className="shelf-bookend-face" d={side === 'both' ? 'M0 56V38Q32 -8 64 38v18Z' : 'M3 56Q9 18 64 6v50Z'} fill={sunrise ? '#bd7957' : '#687283'} />
+        <path d={side === 'both' ? 'M8 51Q32 17 56 51M16 52Q32 30 48 52' : 'M14 54Q26 26 60 17M26 54Q38 36 60 29'} stroke={sunrise ? '#f5cb91' : '#cdd5cf'} strokeWidth="3" fill="none" />
+        <path d="M0 56h64v8H0z" fill={sunrise ? '#89573f' : '#475463'} />
+      </g>
+    </svg>;
   }
   return <svg className="shelf-art" aria-hidden="true" viewBox="0 0 64 88">{art}</svg>;
 }
