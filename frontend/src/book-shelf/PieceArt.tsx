@@ -1,11 +1,11 @@
-import { label, type Piece } from './shelf';
+import type { Piece } from './shelf';
 
 // A shared baseline keeps the miniatures resting on the wood in every spot.
 export default function PieceArt({ piece }: { piece: Piece }) {
   let art;
-  if (typeof piece !== 'string' || piece === 'fern' || piece === 'moon' || piece === 'honey') {
-    const binding = typeof piece === 'string' ? piece : ['fern', 'moon', 'honey'][piece.title.length % 3];
-    return <span aria-hidden="true" className={`shelf-spine spine-${binding}`}><span>{label(piece)}</span></span>;
+  if (typeof piece !== 'string') {
+    const binding = ['fern', 'moon', 'honey'][piece.title.length % 3];
+    return <span aria-hidden="true" className={`shelf-spine spine-${binding}`}><span>{piece.title}</span></span>;
   }
   if (piece === 'plant') {
     art = <><path d="M32 64Q34 42 21 24m11 37q2-21 12-29" fill="none" stroke="#506743" strokeWidth="2.5" />

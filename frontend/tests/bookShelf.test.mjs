@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { columns, covered, place } from '../src/book-shelf/shelf.ts';
+import { columns, covered, place, starter } from '../src/book-shelf/shelf.ts';
 
 const empty = () => Array(columns * 2).fill(null);
 const add = (piece) => ({ from: 'tray', piece });
 const move = (index) => ({ from: 'shelf', index });
 const book = { workId: 'works/1', title: 'The Orchard', authors: ['A. Reader'] };
 
+test('the starter shelf contains decorations but no books', () => {
+  assert.deepEqual(starter.filter(Boolean), ['dawn', 'plant', 'candle', 'dusk']);
+});
+
 test('a library spine takes one slot; adjacent books keep their identities when swapped', () => {
-  const shelf = place(place(empty(), add(book), 0), add('fern'), 1);
-  assert.deepEqual(place(shelf, move(0), 1).slice(0, 2), ['fern', book]);
-  assert.deepEqual(shelf.slice(0, 2), [book, 'fern']);
+  const other = { ...book, workId: 'works/2' };
+  const shelf = place(place(empty(), add(book), 0), add(other), 1);
+  assert.deepEqual(place(shelf, move(0), 1).slice(0, 2), [other, book]);
+  assert.deepEqual(shelf.slice(0, 2), [book, other]);
 });
 
 test('both bookends reserve two contiguous slots and never wrap across rows', () => {

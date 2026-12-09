@@ -5,7 +5,7 @@ import PieceArt from './PieceArt';
 import { columns, covered, label, place, starter, width, type Piece, type Selection } from './shelf';
 import './bookShelf.css';
 
-const tray = { Books: ['fern', 'moon', 'honey'], Ornaments: ['plant', 'candle'], Bookends: ['dawn', 'dusk'] } as const;
+const tray = { Ornaments: ['plant', 'candle'], Bookends: ['dawn', 'dusk'] } as const;
 const spotName = (index: number) => `${index < columns ? 'Upper' : 'Lower'} shelf, spot ${index % columns + 1}`;
 
 export default function BookShelfPage({ api }: { api: Pick<LibraryApi, 'listBooks'> }) {
@@ -14,7 +14,7 @@ export default function BookShelfPage({ api }: { api: Pick<LibraryApi, 'listBook
   const [message, setMessage] = useState('Choose a piece from the tray, or pick up one on the shelf.');
   const holding = selection?.from === 'tray' ? selection.piece : selection && slots[selection.index];
   const hasRoom = (piece: Piece) => slots.some((_, index) => place(slots, { from: 'tray', piece }, index) !== null);
-  const full = !hasRoom('fern');
+  const full = !slots.some((piece, index) => !piece && !covered(slots, index));
 
   function chooseSpot(index: number) {
     if (!selection) {
@@ -59,7 +59,7 @@ export default function BookShelfPage({ api }: { api: Pick<LibraryApi, 'listBook
         </div>
       </section>
       <aside className="shelf-tray" aria-label="Decorating tray"><p className="eyebrow">The collection</p><h2>Decorating tray</h2><p>{full ? 'Shelf full. Remove a piece to make room.' : 'Pick a piece, then choose its spot.'}</p>
-        <LibraryBookPicker api={api} disabled={full} onPick={piece => select({ from: 'tray', piece })} />
+        <LibraryBookPicker api={api} disabled={full} selectedId={selection?.from === 'tray' && typeof selection.piece !== 'string' ? selection.piece.workId : undefined} onPick={piece => select({ from: 'tray', piece })} />
         {Object.entries(tray).map(([group, items]) => <fieldset key={group}><legend>{group}{group === 'Bookends' && ' · 2 slots each'}</legend><div className="shelf-choices">{items.map(piece => <button key={piece} type="button" disabled={!hasRoom(piece)} aria-pressed={selection?.from === 'tray' && selection.piece === piece} onClick={() => select({ from: 'tray', piece })}><PieceArt piece={piece} /><span>{label(piece)}</span></button>)}</div></fieldset>)}
       </aside>
     </div>

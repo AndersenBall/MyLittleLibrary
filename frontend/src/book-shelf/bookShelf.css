@@ -10,12 +10,12 @@
 .shelf-spine > span { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
 .spine-moon { --cloth: #565475; height: 87%; }
 .spine-honey { --cloth: #9c523b; height: 78%; }
-.shelf-choices .shelf-spine { height: 45px; width: 16px; }
-.shelf-choices .shelf-spine > span { display: none; }
-.library-book-picker label { display: grid; gap: 4px; font-size: .85rem; }
-.library-book-picker select { width: 100%; min-width: 0; padding: 8px; border: 1px solid #c8c3b4; border-radius: 6px; background: #fffdf6; color: inherit; font: inherit; }
+.library-book-picker summary { padding: 8px 0; cursor: pointer; font-weight: 700; }
+.shelf-library-list { max-height: 13rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; border: 1px solid #dcd7ca; border-radius: 8px; }
+.shelf-library-list li + li { border-top: 1px solid #e6decb; }
+.shelf-library-list button { display: grid; gap: 2px; width: 100%; min-height: 44px; align-content: center; padding: 8px 12px; border: 0; color: #44392e; background: #f6f1e7; text-align: left; overflow-wrap: anywhere; }
+.shelf-library-list button:hover:not(:disabled), .shelf-library-list button[aria-pressed=true] { background: #e6efdf; box-shadow: inset 3px 0 #48705b; }
 .shelf-library-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: .78rem; }
-.library-book-picker > :not(legend) { margin-top: 6px; }
 .shelf-tray { min-width: 0; }
 .shelf-spot:disabled { opacity: 1; cursor: default; }
 .shelf-spot:hover:not(:disabled), .shelf-spot[aria-pressed=true] { background: #fff5d492; }

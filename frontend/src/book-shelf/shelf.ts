@@ -1,5 +1,4 @@
 export const names = {
-  fern: 'Fern Atlas', moon: 'Moon Tales', honey: 'Honey Days',
   plant: 'Potted fern', candle: 'Amber candle', dawn: 'Sunrise bookend', dusk: 'Dusk bookend',
 };
 export type LibrarySpine = { workId: string; title: string; authors: string[] };
@@ -10,8 +9,8 @@ export const columns = 10;
 // Store each piece at its left edge. A wide piece owns the following slot too.
 export type Shelf = (Piece | null)[];
 export const starter: Shelf = [
-  'dawn', null, 'fern', 'honey', 'moon', 'plant', null, null, null, null,
-  'candle', 'honey', 'fern', 'dusk', null, null, null, null, null, null,
+  'dawn', null, null, null, null, 'plant', null, null, null, null,
+  'candle', null, null, 'dusk', null, null, null, null, null, null,
 ];
 export const covered = (slots: Shelf, index: number) => index % columns !== 0 && slots[index - 1] != null && width(slots[index - 1]!) === 2;
 
