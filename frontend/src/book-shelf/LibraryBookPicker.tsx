@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LibraryApi } from '../api/api';
+import { Cover } from '../books/Cover';
 import type { LibrarySpine } from './shelf';
 
 type Props = { api: Pick<LibraryApi, 'listBooks'>; disabled: boolean; selectedId?: string; onPick: (book: LibrarySpine) => void };
@@ -28,8 +29,9 @@ export default function LibraryBookPicker({ api, disabled, selectedId, onPick }:
       : !result ? <p role="status">Loading your books…</p>
       : !result.items.length ? <p>Your library is empty. You can still decorate with the tray below.</p>
       : <><ul className="shelf-library-list" aria-label="Books in My Library">
-          {result.items.map(({ workId, title, authors }) => <li key={workId}>
-            <button type="button" disabled={disabled} aria-pressed={selectedId === workId} onClick={() => onPick({ workId, title, authors })}>
+          {result.items.map(({ workId, title, authors, coverUrl }) => <li key={workId}>
+            <button type="button" disabled={disabled} aria-label={[title, ...authors].join(' — ')} aria-pressed={selectedId === workId} onClick={() => onPick({ workId, title, authors })}>
+              <Cover src={coverUrl} title={title} authors={authors} className="shelf-mini-cover" lazy />
               <strong>{title}</strong>{authors.length > 0 && <small>{authors.join(', ')}</small>}
             </button>
           </li>)}
