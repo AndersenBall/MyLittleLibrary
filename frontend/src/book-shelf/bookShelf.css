@@ -3,9 +3,20 @@
 .shelf-workshop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, .42fr); align-items: start; gap: clamp(18px, 3vw, 40px); }
 .shelf-scene { min-width: 0; }
 .shelf-cabinet { padding: clamp(10px, 2vw, 20px); padding-bottom: 8px; border: 1px solid #845a43; border-radius: 22px 22px 7px 7px; background: repeating-linear-gradient(2deg, transparent 0 6px, #78463220 7px, transparent 9px 16px), linear-gradient(#cb9267, #986748); box-shadow: inset 0 3px #f4c597, inset 0 -4px #815339, 0 10px 24px #684a3824; }
-.shelf-row { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); align-items: end; padding: 18px 4px 0; border-bottom: 11px solid #ae7753; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), #7351391c calc(25% - 1px) 25%), linear-gradient(115deg,#f3e4c9,#dbc2a1); box-shadow: inset 0 5px 10px #6543293b, inset 0 -3px 4px #76533a22, 0 2px #80583f; }
+.shelf-row { display: grid; --row-height: clamp(110px, 17vw, 178px); align-items: end; padding: 18px 4px 0; border-bottom: 11px solid #ae7753; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), #7351391c calc(25% - 1px) 25%), linear-gradient(115deg,#f3e4c9,#dbc2a1); box-shadow: inset 0 5px 10px #6543293b, inset 0 -3px 4px #76533a22, 0 2px #80583f; }
 .shelf-row:first-child { border-radius: 10px 10px 0 0; }
-.shelf-spot { display: flex; justify-content: center; align-items: end; width: 100%; aspect-ratio: .59; border: 0; border-radius: 6px 6px 0 0; padding: 0; color: #80674d; background: transparent; }
+.shelf-spot { display: flex; justify-content: center; align-items: end; width: 100%; min-width: 0; height: var(--row-height); border: 0; border-radius: 6px 6px 0 0; padding: 0; color: #80674d; background: transparent; }
+.shelf-spine { --cloth: #416954; display: grid; place-items: center; width: 100%; height: 94%; min-height: 0; padding: 9px 0; overflow: hidden; border-radius: 4px 4px 1px 1px; background: linear-gradient(90deg, #0003, transparent 17% 83%, #0002), linear-gradient(to bottom, transparent 4px, #dfc395 4px 6px, transparent 6px calc(100% - 7px), #dfc395 calc(100% - 7px) calc(100% - 5px), transparent 0), var(--cloth); color: #fff1d2; font: 600 clamp(.7rem, 1.2vw, .96rem) Georgia, serif; }
+.shelf-spine > span { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
+.spine-moon { --cloth: #565475; height: 87%; }
+.spine-honey { --cloth: #9c523b; height: 78%; }
+.shelf-choices .shelf-spine { height: 45px; width: 16px; }
+.shelf-choices .shelf-spine > span { display: none; }
+.library-book-picker label { display: grid; gap: 4px; font-size: .85rem; }
+.library-book-picker select { width: 100%; min-width: 0; padding: 8px; border: 1px solid #c8c3b4; border-radius: 6px; background: #fffdf6; color: inherit; font: inherit; }
+.shelf-library-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: .78rem; }
+.library-book-picker > :not(legend) { margin-top: 6px; }
+.shelf-tray { min-width: 0; }
 .shelf-spot:disabled { opacity: 1; cursor: default; }
 .shelf-spot:hover:not(:disabled), .shelf-spot[aria-pressed=true] { background: #fff5d492; }
 .shelf-spot[aria-pressed=true] { outline: 2px dashed #47634b; outline-offset: -3px; }
