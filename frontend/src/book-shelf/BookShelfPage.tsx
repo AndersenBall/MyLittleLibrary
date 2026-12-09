@@ -5,7 +5,7 @@ import PieceArt from './PieceArt';
 import { columns, dusk, isBook, label, orientBookends, place, spineColors, starter, sunrise, type Selection } from './shelf';
 import './bookShelf.css';
 
-const tray = { Ornaments: ['plant', 'candle'], Bookends: [sunrise, dusk] } as const;
+const tray = { Ornaments: ['plant', 'candle', 'cat', 'mushroom'], Bookends: [sunrise, dusk] } as const;
 const spotName = (index: number) => `${index < columns ? 'Upper' : 'Lower'} shelf, spot ${index % columns + 1}`;
 
 export default function BookShelfPage({ api }: { api: Pick<LibraryApi, 'listBooks'> }) {

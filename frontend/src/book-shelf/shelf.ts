@@ -1,5 +1,6 @@
 export const names = {
   plant: 'Potted fern', candle: 'Amber candle', dawn: 'Sunrise bookend', dusk: 'Dusk bookend',
+  cat: 'Ceramic cat', mushroom: 'Tiny mushroom',
 };
 export type LibrarySpine = { workId: string; title: string; authors: string[] };
 export const spineColors = [
@@ -8,7 +9,7 @@ export const spineColors = [
 ] as const;
 type Book = LibrarySpine & { color: (typeof spineColors)[number] };
 export type Bookend = { kind: 'dawn' | 'dusk'; side: 'left' | 'right' };
-export type Piece = 'plant' | 'candle' | Book | Bookend;
+export type Piece = Exclude<keyof typeof names, Bookend['kind']> | Book | Bookend;
 export const isBook = (piece: Piece | null): piece is Book => typeof piece === 'object' && piece !== null && 'workId' in piece;
 export const label = (piece: Piece) => typeof piece === 'string' ? names[piece] : isBook(piece) ? piece.title : names[piece.kind];
 export const sunrise: Bookend = { kind: 'dawn', side: 'right' };
