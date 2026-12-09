@@ -17,6 +17,17 @@ main:has(> .shelf-page) { width: min(1480px, calc(100% - clamp(20px, 4vw, 48px))
 .spine-ochre { --cloth: #896322; height: 86%; }
 .spine-olive { --cloth: #626736; height: 90%; }
 .spine-walnut { --cloth: #654538; height: 84%; }
+.spine-cranberry { --cloth: #9a344e; height: 86%; }
+.spine-indigo { --cloth: #344d91; height: 91%; }
+.spine-charcoal { --cloth: #353a3d; height: 89%; }
+.spine-copper { --cloth: #934e29; height: 82%; }
+.spine-sage { --cloth: #aec19d; height: 88%; }
+.spine-dusty-rose { --cloth: #d3a2aa; height: 80%; }
+.spine-lavender { --cloth: #bcb0da; height: 93%; }
+.spine-sky { --cloth: #a4c7df; height: 84%; }
+.spine-marigold { --cloth: #e6bb55; height: 79%; }
+.spine-parchment { --cloth: #e8d9b8; height: 87%; }
+.shelf-spine:is(.spine-sage, .spine-dusty-rose, .spine-lavender, .spine-sky, .spine-marigold, .spine-parchment) { color: #352c26; }
 .library-book-picker summary { padding: 8px 0; cursor: pointer; font-weight: 700; }
 .library-book-picker { container-type: inline-size; }
 .shelf-library-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }

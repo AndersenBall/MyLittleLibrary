@@ -2,7 +2,10 @@ export const names = {
   plant: 'Potted fern', candle: 'Amber candle', dawn: 'Sunrise bookend', dusk: 'Dusk bookend',
 };
 export type LibrarySpine = { workId: string; title: string; authors: string[] };
-export const spineColors = ['fern', 'moon', 'honey', 'navy', 'teal', 'burgundy', 'plum', 'ochre', 'olive', 'walnut'] as const;
+export const spineColors = [
+  'fern', 'moon', 'honey', 'navy', 'teal', 'burgundy', 'plum', 'ochre', 'olive', 'walnut',
+  'cranberry', 'indigo', 'charcoal', 'copper', 'sage', 'dusty-rose', 'lavender', 'sky', 'marigold', 'parchment',
+] as const;
 type Book = LibrarySpine & { color: (typeof spineColors)[number] };
 export type Bookend = { kind: 'dawn' | 'dusk'; side: 'left' | 'right' };
 export type Piece = 'plant' | 'candle' | Book | Bookend;
