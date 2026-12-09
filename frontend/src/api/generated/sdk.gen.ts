@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BulkImportBooksData, BulkImportBooksErrors, BulkImportBooksResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetBookShelfData, GetBookShelfResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryStatsData, GetLibraryStatsResponses, ListBooksData, ListBooksResponses, RemoveFromLibraryData, RemoveFromLibraryErrors, RemoveFromLibraryResponses, RemoveReadingStateData, RemoveReadingStateErrors, RemoveReadingStateResponses, SaveBookData, SaveBookErrors, SaveBookResponses, SaveBookShelfData, SaveBookShelfErrors, SaveBookShelfResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookCopyData, UpdateBookCopyErrors, UpdateBookCopyResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
+import type { BulkImportBooksData, BulkImportBooksErrors, BulkImportBooksResponses, CreateBookShelfPageData, CreateBookShelfPageErrors, CreateBookShelfPageResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetBookShelfData, GetBookShelfPageData, GetBookShelfPageErrors, GetBookShelfPageResponses, GetBookShelfResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryStatsData, GetLibraryStatsResponses, ListBooksData, ListBookShelfPagesData, ListBookShelfPagesResponses, ListBooksResponses, RemoveFromLibraryData, RemoveFromLibraryErrors, RemoveFromLibraryResponses, RemoveReadingStateData, RemoveReadingStateErrors, RemoveReadingStateResponses, SaveBookData, SaveBookErrors, SaveBookResponses, SaveBookShelfData, SaveBookShelfErrors, SaveBookShelfPageData, SaveBookShelfPageErrors, SaveBookShelfPageResponses, SaveBookShelfResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookCopyData, UpdateBookCopyErrors, UpdateBookCopyResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,6 +22,28 @@ export const getBookShelf = <ThrowOnError extends boolean = false>(options?: Opt
 
 export const saveBookShelf = <ThrowOnError extends boolean = false>(options: Options<SaveBookShelfData, ThrowOnError>): RequestResult<SaveBookShelfResponses, SaveBookShelfErrors, ThrowOnError> => (options.client ?? client).put<SaveBookShelfResponses, SaveBookShelfErrors, ThrowOnError>({
     url: '/api/book-shelf',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const listBookShelfPages = <ThrowOnError extends boolean = false>(options?: Options<ListBookShelfPagesData, ThrowOnError>): RequestResult<ListBookShelfPagesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListBookShelfPagesResponses, unknown, ThrowOnError>({ url: '/api/book-shelf/pages', ...options });
+
+export const createBookShelfPage = <ThrowOnError extends boolean = false>(options: Options<CreateBookShelfPageData, ThrowOnError>): RequestResult<CreateBookShelfPageResponses, CreateBookShelfPageErrors, ThrowOnError> => (options.client ?? client).post<CreateBookShelfPageResponses, CreateBookShelfPageErrors, ThrowOnError>({
+    url: '/api/book-shelf/pages',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getBookShelfPage = <ThrowOnError extends boolean = false>(options: Options<GetBookShelfPageData, ThrowOnError>): RequestResult<GetBookShelfPageResponses, GetBookShelfPageErrors, ThrowOnError> => (options.client ?? client).get<GetBookShelfPageResponses, GetBookShelfPageErrors, ThrowOnError>({ url: '/api/book-shelf/pages/{pageId}', ...options });
+
+export const saveBookShelfPage = <ThrowOnError extends boolean = false>(options: Options<SaveBookShelfPageData, ThrowOnError>): RequestResult<SaveBookShelfPageResponses, SaveBookShelfPageErrors, ThrowOnError> => (options.client ?? client).put<SaveBookShelfPageResponses, SaveBookShelfPageErrors, ThrowOnError>({
+    url: '/api/book-shelf/pages/{pageId}',
     ...options,
     headers: {
         'Content-Type': 'application/json',

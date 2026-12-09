@@ -83,6 +83,7 @@ public sealed class BookShelfTests
         Assert.Equal(saved.GetProperty("placements").GetRawText(), readBack.GetProperty("placements").GetRawText());
         var stored = await LoadAsync<BookShelfDocument>(api, BookShelfDocument.DocumentId(OwnerKey("Reader")));
         Assert.NotNull(stored);
+        Assert.NotNull(stored.Placements);
         Assert.Contains(new BookShelfPlacement(27, "book", OtherWorkId, "dusty-rose"), stored.Placements);
 
         using var update = await api.Client.PutAsJsonAsync(Path, new { placements = new[] { new { slot = 9, kind = "cat" } } }, Ct);

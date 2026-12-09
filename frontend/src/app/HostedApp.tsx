@@ -29,7 +29,9 @@ function SignedInApp() {
     {(error || actionFailed) && <p role="alert">Couldn’t sign in. Try again.</p>}
     <button type="button" className="button button-primary" onClick={() => {
       setActionFailed(false);
-      void loginWithRedirect({ appState: { returnTo: window.location.pathname } }).catch(() => setActionFailed(true));
+      const returnTo = window.location.pathname;
+      const shelf = returnTo === paths.bookShelf ? new URLSearchParams(window.location.search).get('shelf') : null;
+      void loginWithRedirect({ appState: { returnTo, shelf } }).catch(() => setActionFailed(true));
     }}>Sign in</button>
   </main>;
 }
@@ -47,7 +49,11 @@ export default function HostedApp() {
 
   return <Auth0Provider domain={domain} clientId={clientId}
     authorizationParams={{ redirect_uri: window.location.origin, audience }}
-    onRedirectCallback={(state) => window.history.replaceState({}, '', paths[routeForPath(state?.returnTo)])}>
+    onRedirectCallback={(state) => {
+      const path = paths[routeForPath(state?.returnTo)];
+      const query = path === paths.bookShelf && typeof state?.shelf === 'string' ? `?shelf=${encodeURIComponent(state.shelf)}` : '';
+      window.history.replaceState({}, '', path + query);
+    }}>
     <SignedInApp />
   </Auth0Provider>;
 }
