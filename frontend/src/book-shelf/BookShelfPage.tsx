@@ -12,14 +12,24 @@ const spotName = (index: number) => `${index < columns ? 'Upper' : 'Lower'} shel
 type ShelfApi = Pick<LibraryApi, 'listBooks' | 'getBookShelf' | 'saveBookShelf'>;
 const shelfFromLocation = () => new URLSearchParams(window.location.search).get('shelf') ?? 'main';
 const shelfHref = (id: string) => id === 'main' ? paths.bookShelf : `${paths.bookShelf}?shelf=${encodeURIComponent(id)}`;
+const minItemsForNextPage = 5;
+type UpdateCount = (id: string, count: number) => void;
 
 export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi, 'listBookShelfPages' | 'createBookShelfPage'> }) {
   const [pages, setPages] = useState<BookShelfPageSummary[] | 'error' | null>(null);
   const [pageId, setPageId] = useState(shelfFromLocation);
   const [attempt, setAttempt] = useState(0);
-  const [name, setName] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
+  const pageIndex = Array.isArray(pages) ? pages.findIndex(page => page.id === pageId) : -1;
+  const previous = Array.isArray(pages) && pageIndex > 0 ? pages[pageIndex - 1] : undefined;
+  const next = Array.isArray(pages) && pageIndex >= 0 ? pages[pageIndex + 1] : undefined;
+  const atEnd = Array.isArray(pages) && pageIndex === pages.length - 1 && pageIndex >= 0;
+  const canCreate = atEnd && pages[pageIndex].placementCount >= minItemsForNextPage;
+
+  const updateCount = useCallback<UpdateCount>((id, placementCount) => {
+    setPages(current => Array.isArray(current) ? current.map(page => page.id === id ? { ...page, placementCount } : page) : current);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,18 +49,19 @@ export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi
     if (id === shelfFromLocation()) return;
     window.history.pushState(null, '', shelfHref(id));
     setPageId(id);
+    setCreateError('');
   }
 
-  async function create() {
-    if (!name?.trim() || creating) return;
+  async function goNext() {
+    if (next) { show(next.id); return; }
+    if (!canCreate || creating) return;
     setCreating(true);
     setCreateError('');
     try {
-      const page = await api.createBookShelfPage(name.trim());
+      const page = await api.createBookShelfPage(pageId);
       if (window.location.pathname !== paths.bookShelf) return;
       setPages(current => Array.isArray(current) ? [...current, page] : current);
-      setName(null);
-      show(page.id);
+      if (shelfFromLocation() === pageId) show(page.id);
     } catch (error) {
       setCreateError(apiMessage(error, 'Couldn’t create the shelf.'));
     } finally { setCreating(false); }
@@ -62,39 +73,38 @@ export default function BookShelfPage({ api }: { api: ShelfApi & Pick<LibraryApi
       Couldn’t load your shelf pages. <button className="button button-secondary" onClick={() => { setPages(null); setAttempt(n => n + 1); }}>Retry</button>
     </div> : !pages ? <p className="status-panel" role="status">Loading your shelf pages…</p> : <>
       <div className="shelf-page-picker">
-        <nav aria-label="Shelf pages">{pages.map(page => <a key={page.id} href={shelfHref(page.id)} aria-current={page.id === pageId ? 'page' : undefined}
+        <button className="button button-secondary" type="button" disabled={!previous} onClick={() => previous && show(previous.id)}>Previous</button>
+        <nav aria-label="Shelf pages">{pages.map((page, index) => <a key={page.id} href={shelfHref(page.id)} aria-label={`Shelf page ${index + 1}`} aria-current={page.id === pageId ? 'page' : undefined}
           onClick={event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             show(page.id);
-          }}>{page.name}</a>)}</nav>
-        {name === null && <button className="button button-secondary" onClick={() => setName('')}>+ New shelf</button>}
+          }}>{index + 1}</a>)}</nav>
+        <button className="button button-secondary" type="button" disabled={creating || (!next && !canCreate)} onClick={() => void goNext()}>{creating ? 'Adding…' : 'Next'}</button>
+        {atEnd && !canCreate && <p className="shelf-page-hint">Put at least 5 items on this shelf to unlock the next page.</p>}
+        {createError && <p className="shelf-page-hint" role="alert">{createError}</p>}
       </div>
-      {name !== null && <form className="shelf-page-form" onSubmit={event => { event.preventDefault(); void create(); }}>
-        <label>Shelf name<input autoFocus required maxLength={60} value={name} disabled={creating} onChange={event => setName(event.target.value)} /></label>
-        <button className="button button-primary" disabled={creating || !name.trim()}>{creating ? 'Creating…' : 'Create shelf'}</button>
-        <button className="button button-secondary" type="button" disabled={creating} onClick={() => { setName(null); setCreateError(''); }}>Cancel</button>
-        {createError && <p role="alert">{createError}</p>}
-      </form>}
-      {pages.some(page => page.id === pageId) ? <ShelfLoader key={pageId} api={api} pageId={pageId} />
+      {pageIndex >= 0 ? <ShelfLoader key={pageId} api={api} pageId={pageId} updateCount={updateCount} />
         : <p className="status-panel" role="status">That shelf isn’t available. Choose one of your shelves above.</p>}
     </>}
   </section>;
 }
 
-function ShelfLoader({ api, pageId }: { api: ShelfApi; pageId: string }) {
+function ShelfLoader({ api, pageId, updateCount }: { api: ShelfApi; pageId: string; updateCount: UpdateCount }) {
   const [loaded, setLoaded] = useState<Shelf | 'error' | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     void api.getBookShelf(pageId, controller.signal).then(data => {
-      if (!controller.signal.aborted) setLoaded(shelfFromLayout(data));
+      if (controller.signal.aborted) return;
+      setLoaded(shelfFromLayout(data));
+      updateCount(pageId, data.placements.length);
     }).catch(() => { if (!controller.signal.aborted) setLoaded('error'); });
     return () => controller.abort();
-  }, [api, attempt, pageId]);
+  }, [api, attempt, pageId, updateCount]);
 
-  if (loaded && loaded !== 'error') return <ShelfEditor api={api} pageId={pageId} initialSlots={loaded} />;
+  if (loaded && loaded !== 'error') return <ShelfEditor api={api} pageId={pageId} initialSlots={loaded} updateCount={updateCount} />;
   return <>
     {loaded === 'error' ? <div className="status-panel error" role="alert">
       Couldn’t load your shelf. <button className="button button-secondary" onClick={() => { setLoaded(null); setAttempt(n => n + 1); }}>Retry</button>
@@ -102,7 +112,7 @@ function ShelfLoader({ api, pageId }: { api: ShelfApi; pageId: string }) {
   </>;
 }
 
-function ShelfEditor({ api, pageId, initialSlots }: { api: ShelfApi; pageId: string; initialSlots: Shelf }) {
+function ShelfEditor({ api, pageId, initialSlots, updateCount }: { api: ShelfApi; pageId: string; initialSlots: Shelf; updateCount: UpdateCount }) {
   const [slots, setSlots] = useState(initialSlots);
   const [selection, select] = useState<Selection | null>(null);
   const [message, setMessage] = useState('Choose a piece from the tray, or pick up one on the shelf.');
@@ -114,12 +124,14 @@ function ShelfEditor({ api, pageId, initialSlots }: { api: ShelfApi; pageId: str
   const save = useCallback(async (next: Shelf) => {
     setSaveStatus('saving');
     try {
-      await api.saveBookShelf(pageId, shelfSaveRequest(next));
+      const body = shelfSaveRequest(next);
+      await api.saveBookShelf(pageId, body);
+      updateCount(pageId, body.placements.length);
       setSaveStatus('saved');
     } catch (error) {
       setSaveStatus({ error: apiMessage(error, 'Couldn’t save your shelf.') });
     }
-  }, [api, pageId]);
+  }, [api, pageId, updateCount]);
 
   function chooseSpot(index: number) {
     if (saving) return;

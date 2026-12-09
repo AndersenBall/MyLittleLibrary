@@ -62,8 +62,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async listBookShelfPages(signal: AbortSignal) {
       return (await listBookShelfPages({ client, signal, throwOnError: true })).data;
     },
-    async createBookShelfPage(name: string) {
-      return (await writeShelf(() => createBookShelfPage({ client, body: { name }, throwOnError: true }))).data;
+    async createBookShelfPage(previousPageId: string) {
+      return (await writeShelf(() => createBookShelfPage({ client, body: { previousPageId }, throwOnError: true }))).data;
     },
     async getBookShelf(pageId: string, signal: AbortSignal) {
       // Reopening the tab must not load a layout older than an in-flight save.

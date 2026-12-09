@@ -8,6 +8,7 @@ public static class BookShelfHandler
 {
     private const int SlotCount = 28;
     private const int MaxAdditionalPages = 30;
+    private const int MinimumPlacementsForNextPage = 5;
     private static readonly HashSet<string> Colors = new(StringComparer.Ordinal)
     {
         "fern", "moon", "honey", "navy", "teal", "burgundy", "plum", "ochre", "olive", "walnut",
@@ -26,19 +27,23 @@ public static class BookShelfHandler
     {
         using var session = store.OpenAsyncSession();
         var shelf = await session.LoadAsync<BookShelfDocument>(Id(user), ct);
-        return TypedResults.Ok<BookShelfPageSummary[]>([new("main", "Main shelf"), .. shelf?.Pages.Select(page => page.ToSummary()) ?? []]);
+        return TypedResults.Ok<BookShelfPageSummary[]>([new("main", shelf?.Placements?.Length ?? 0), .. shelf?.Pages.Select(page => page.ToSummary()) ?? []]);
     }
 
     public static async Task<Results<Created<BookShelfPageSummary>, ProblemHttpResult>> CreatePage(
         CreateBookShelfPageRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
-        if (request.Name?.Trim() is not { Length: >= 1 and <= 60 } name)
-            return Invalid("Enter a shelf name from 1 to 60 characters.");
+        if (string.IsNullOrWhiteSpace(request.PreviousPageId)) return Invalid("The previous shelf page is required.");
 
         using var session = store.OpenAsyncSession();
         var shelf = await LoadForWrite(session, user, ct);
+        var previous = shelf.Pages.LastOrDefault()?.ToSummary() ?? new("main", shelf.Placements?.Length ?? 0);
+        if (!string.Equals(request.PreviousPageId, previous.Id, StringComparison.Ordinal))
+            return TypedResults.Problem(detail: "The last shelf page has changed. Refresh and try again.", statusCode: 409);
+        if (previous.PlacementCount < MinimumPlacementsForNextPage)
+            return Invalid("Put at least 5 items on this shelf to unlock the next page.");
         if (shelf.Pages.Count >= MaxAdditionalPages) return Invalid("You can add up to 30 additional shelves.");
-        var page = new BookShelfPageDocument { PageId = Guid.NewGuid(), Name = name };
+        var page = new BookShelfPageDocument { PageId = Guid.NewGuid() };
         shelf.Pages.Add(page);
         if (await SaveChanges(session, ct) is { } conflict) return conflict;
         var summary = page.ToSummary();

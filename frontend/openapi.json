@@ -1176,15 +1176,16 @@
       "BookShelfPageSummary": {
         "required": [
           "id",
-          "name"
+          "placementCount"
         ],
         "type": "object",
         "properties": {
           "id": {
             "type": "string"
           },
-          "name": {
-            "type": "string"
+          "placementCount": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -1578,11 +1579,11 @@
       },
       "CreateBookShelfPageRequest": {
         "required": [
-          "name"
+          "previousPageId"
         ],
         "type": "object",
         "properties": {
-          "name": {
+          "previousPageId": {
             "type": "string"
           }
         },

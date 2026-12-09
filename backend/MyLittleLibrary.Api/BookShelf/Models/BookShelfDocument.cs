@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 public sealed class BookShelfDocument
 {
-    // Keep the original root layout as the main page (null means never saved).
+    // Keep the original root layout as page 1 (null means never saved).
     public BookShelfPlacement[]? Placements { get; set; }
     public List<BookShelfPageDocument> Pages { get; init; } = [];
 
@@ -14,8 +14,7 @@ public sealed record BookShelfPlacement([property: JsonRequired] int Slot, strin
 public sealed class BookShelfPageDocument
 {
     public required Guid PageId { get; init; }
-    public required string Name { get; init; }
     public BookShelfPlacement[] Placements { get; set; } = [];
 
-    public BookShelfPageSummary ToSummary() => new(PageId.ToString("D"), Name);
+    public BookShelfPageSummary ToSummary() => new(PageId.ToString("D"), Placements.Length);
 }

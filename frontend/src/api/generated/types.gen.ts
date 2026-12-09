@@ -49,7 +49,7 @@ export type BookShelfLayout = {
 
 export type BookShelfPageSummary = {
     id: string;
-    name: string;
+    placementCount: number;
 };
 
 export type BookShelfPlacedPiece = {
@@ -138,7 +138,7 @@ export type CopyDetails = {
 };
 
 export type CreateBookShelfPageRequest = {
-    name: string;
+    previousPageId: string;
 };
 
 export type EditionFormat = 'Print' | 'Ebook' | 'Audiobook';

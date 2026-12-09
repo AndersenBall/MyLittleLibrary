@@ -10,6 +10,7 @@ public sealed class BookShelfPagesTests
 {
     private const string PrimaryPath = "/api/book-shelf";
     private const string PagesPath = PrimaryPath + "/pages";
+    private const string MainPageId = "main";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -19,7 +20,10 @@ public sealed class BookShelfPagesTests
         var legacyPlacements = new[]
         {
             new { Slot = 2, Kind = "cat" },
-            new { Slot = 3, Kind = "mushroom" }
+            new { Slot = 3, Kind = "mushroom" },
+            new { Slot = 4, Kind = "candle" },
+            new { Slot = 5, Kind = "plant" },
+            new { Slot = 6, Kind = "cat" }
         };
         using (var session = api.Store.OpenAsyncSession())
         {
@@ -30,10 +34,12 @@ public sealed class BookShelfPagesTests
         }
 
         var beforePages = await GetJsonAsync(api.Client, PrimaryPath);
-        AssertLayout(beforePages, saved: true, (2, "cat"), (3, "mushroom"));
+        AssertLayout(beforePages, saved: true,
+            (2, "cat"), (3, "mushroom"), (4, "candle"), (5, "plant"), (6, "cat"));
         var primaryPlacements = beforePages.GetProperty("placements").GetRawText();
 
-        var page = await CreatePageAsync(api.Client, "Reading nook");
+        var page = await CreatePageAsync(api.Client, MainPageId);
+        Assert.Equal(0, page.PlacementCount);
         var newPage = await GetJsonAsync(api.Client, PagePath(page.Id));
         AssertLayout(newPage, saved: true);
 
@@ -73,13 +79,16 @@ public sealed class BookShelfPagesTests
     public async Task NewPageIsSavedEmptyAndSurvivesAClientReload()
     {
         await using var api = new ApiScenario();
-        var page = await CreatePageAsync(api.Client, "Empty page");
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(api.Client, MainPageId);
 
         using var reloadedClient = api.CreateClient("Reader");
         var layout = await GetJsonAsync(reloadedClient, PagePath(page.Id));
 
         AssertLayout(layout, saved: true);
-        AssertLayout(await GetJsonAsync(reloadedClient, PrimaryPath), saved: false);
+        AssertLayout(await GetJsonAsync(reloadedClient, PrimaryPath), saved: true, FivePlacements());
+        AssertPageList(await GetJsonAsync(reloadedClient, PagesPath),
+            (MainPageId, 5), (page.Id, 0));
         Assert.Empty(api.Catalog.Requests);
     }
 
@@ -87,23 +96,104 @@ public sealed class BookShelfPagesTests
     public async Task PagesListStartsWithMainAndKeepsCreationOrderAcrossReload()
     {
         await using var api = new ApiScenario();
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
 
-        var initial = await GetJsonAsync(api.Client, PagesPath);
-        AssertSummary(Assert.Single(initial.EnumerateArray()), "main", "Main shelf");
-
-        var created = new[]
-        {
-            await CreatePageAsync(api.Client, "First page"),
-            await CreatePageAsync(api.Client, "Second page"),
-            await CreatePageAsync(api.Client, "Third page")
-        };
+        var first = await CreatePageAsync(api.Client, MainPageId);
+        await SavePlacementsAsync(api.Client, PagePath(first.Id), FivePlacements());
+        var second = await CreatePageAsync(api.Client, first.Id);
+        await SavePlacementsAsync(api.Client, PagePath(second.Id), FivePlacements());
+        var third = await CreatePageAsync(api.Client, second.Id);
 
         using var reloadedClient = api.CreateClient("Reader");
-        var listed = (await GetJsonAsync(reloadedClient, PagesPath)).EnumerateArray().ToArray();
-        Assert.Equal(4, listed.Length);
-        AssertSummary(listed[0], "main", "Main shelf");
-        for (var index = 0; index < created.Length; index++)
-            AssertSummary(listed[index + 1], created[index].Id, created[index].Name);
+        AssertPageList(await GetJsonAsync(reloadedClient, PagesPath),
+            (MainPageId, 5), (first.Id, 5), (second.Id, 5), (third.Id, 0));
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Fact]
+    public async Task CreatePageRequiresMissingOrEmptyPreviousPageIdAndFiveSavedPlacements()
+    {
+        await using var api = new ApiScenario();
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0));
+
+        using (var missing = await api.Client.PostAsJsonAsync(PagesPath, new { }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0));
+
+        using (var nullId = await api.Client.PostAsJsonAsync(PagesPath, new { previousPageId = (string?)null }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, nullId.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0));
+
+        using (var empty = await api.Client.PostAsJsonAsync(PagesPath, new { previousPageId = "" }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0));
+
+        using (var whitespace = await api.Client.PostAsJsonAsync(PagesPath, new { previousPageId = "  " }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, whitespace.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0));
+
+        await SavePlacementsAsync(api.Client, PrimaryPath, FourPlacements());
+        using (var belowThreshold = await api.Client.PostAsJsonAsync(PagesPath, new { previousPageId = MainPageId }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, belowThreshold.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 4));
+
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(api.Client, MainPageId);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 5), (page.Id, 0));
+    }
+
+    [Fact]
+    public async Task PageTwoRemainsLockedUntilItHasFivePlacementsAndOldMainCannotBeReused()
+    {
+        await using var api = new ApiScenario();
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var pageTwo = await CreatePageAsync(api.Client, MainPageId);
+        await SavePlacementsAsync(api.Client, PagePath(pageTwo.Id), FourPlacements());
+
+        using (var pageTwoBelowThreshold = await api.Client.PostAsJsonAsync(PagesPath,
+                   new { previousPageId = pageTwo.Id }, Ct))
+            Assert.Equal(HttpStatusCode.BadRequest, pageTwoBelowThreshold.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 5), (pageTwo.Id, 4));
+
+        using (var oldQualifyingPage = await api.Client.PostAsJsonAsync(PagesPath,
+                   new { previousPageId = MainPageId }, Ct))
+            Assert.Equal(HttpStatusCode.Conflict, oldQualifyingPage.StatusCode);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 5), (pageTwo.Id, 4));
+
+        await SavePlacementsAsync(api.Client, PagePath(pageTwo.Id), FivePlacements());
+        var pageThree = await CreatePageAsync(api.Client, pageTwo.Id);
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath),
+            (MainPageId, 5), (pageTwo.Id, 5), (pageThree.Id, 0));
+    }
+
+    [Fact]
+    public async Task RejectedPreviousPageMismatchDoesNotCreateAPage()
+    {
+        await using var api = new ApiScenario();
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var before = await GetJsonAsync(api.Client, PagesPath);
+
+        using (var mismatch = await api.Client.PostAsJsonAsync(PagesPath,
+                   new { previousPageId = Guid.NewGuid().ToString("D") }, Ct))
+            Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+
+        var after = await GetJsonAsync(api.Client, PagesPath);
+        Assert.Equal(before.GetRawText(), after.GetRawText());
+    }
+
+    [Fact]
+    public async Task RemovingFromAnOlderPageDoesNotHideAnExistingNewPage()
+    {
+        await using var api = new ApiScenario();
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(api.Client, MainPageId);
+        await SavePlacementsAsync(api.Client, PagePath(page.Id), FivePlacements());
+
+        await SavePlacementsAsync(api.Client, PrimaryPath);
+
+        AssertLayout(await GetJsonAsync(api.Client, PrimaryPath), saved: true);
+        AssertLayout(await GetJsonAsync(api.Client, PagePath(page.Id)), saved: true, FivePlacements());
+        AssertPageList(await GetJsonAsync(api.Client, PagesPath), (MainPageId, 0), (page.Id, 5));
     }
 
     [Fact]
@@ -112,12 +202,11 @@ public sealed class BookShelfPagesTests
         await using var api = new ApiScenario();
         using var alice = api.CreateClient("Alice");
         using var bob = api.CreateClient("Bob");
-        var page = await CreatePageAsync(alice, "Alice page");
+        await SavePlacementsAsync(alice, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(alice, MainPageId);
 
         var bobPages = await GetJsonAsync(bob, PagesPath);
-        var bobListed = bobPages.EnumerateArray().ToArray();
-        Assert.Single(bobListed);
-        AssertSummary(bobListed[0], "main", "Main shelf");
+        AssertPageList(bobPages, (MainPageId, 0));
 
         using (var anotherUsersGet = await bob.GetAsync(PagePath(page.Id), Ct))
             Assert.Equal(HttpStatusCode.NotFound, anotherUsersGet.StatusCode);
@@ -144,12 +233,14 @@ public sealed class BookShelfPagesTests
     public async Task AnonymousClientsCannotListCreateReadOrWritePages()
     {
         await using var api = new ApiScenario();
-        var page = await CreatePageAsync(api.Client, "Private page");
+        await SavePlacementsAsync(api.Client, PrimaryPath, FivePlacements());
+        var page = await CreatePageAsync(api.Client, MainPageId);
         using var anonymous = api.CreateClient(null);
 
         using (var list = await anonymous.GetAsync(PagesPath, Ct))
             Assert.Equal(HttpStatusCode.Unauthorized, list.StatusCode);
-        using (var create = await anonymous.PostAsJsonAsync(PagesPath, new { name = "No access" }, Ct))
+        using (var create = await anonymous.PostAsJsonAsync(PagesPath,
+                   new { previousPageId = MainPageId }, Ct))
             Assert.Equal(HttpStatusCode.Unauthorized, create.StatusCode);
         using (var get = await anonymous.GetAsync(PagePath(page.Id), Ct))
             Assert.Equal(HttpStatusCode.Unauthorized, get.StatusCode);
@@ -160,50 +251,47 @@ public sealed class BookShelfPagesTests
             Assert.Equal(HttpStatusCode.Unauthorized, put.StatusCode);
     }
 
-    [Fact]
-    public async Task PageNamesAreTrimmedAndMustBeBetweenOneAndSixtyCharacters()
-    {
-        await using var api = new ApiScenario();
-        var trimmed = await CreatePageAsync(api.Client, "  Reading nook  ");
-        Assert.Equal("Reading nook", trimmed.Name);
-
-        var maximum = new string('x', 60);
-        var sixtyCharacters = await CreatePageAsync(api.Client, maximum);
-        Assert.Equal(maximum, sixtyCharacters.Name);
-
-        await AssertInvalidNameAsync(api.Client, null);
-        await AssertInvalidNameAsync(api.Client, "");
-        await AssertInvalidNameAsync(api.Client, "   \t\r\n");
-        await AssertInvalidNameAsync(api.Client, new string('x', 61));
-
-        var listed = (await GetJsonAsync(api.Client, PagesPath)).EnumerateArray().ToArray();
-        Assert.Equal(3, listed.Length);
-        AssertSummary(listed[0], "main", "Main shelf");
-        AssertSummary(listed[1], trimmed.Id, "Reading nook");
-        AssertSummary(listed[2], sixtyCharacters.Id, maximum);
-    }
-
     private static string PagePath(string pageId) => $"{PagesPath}/{pageId}";
 
-    private static async Task<PageSummary> CreatePageAsync(HttpClient client, string name)
+    private static async Task<PageSummary> CreatePageAsync(HttpClient client, string previousPageId)
     {
-        using var response = await client.PostAsJsonAsync(PagesPath, new { name }, Ct);
+        using var response = await client.PostAsJsonAsync(PagesPath, new { previousPageId }, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadJsonAsync(response);
         var id = json.GetProperty("id").GetString();
-        var returnedName = json.GetProperty("name").GetString();
+        var placementCount = json.GetProperty("placementCount").GetInt32();
         Assert.NotNull(id);
-        Assert.NotNull(returnedName);
         Assert.True(Guid.TryParseExact(id, "D", out _), $"Expected a D-format GUID but got '{id}'.");
-        AssertSummary(json, id, returnedName);
-        return new PageSummary(id, returnedName);
+        AssertSummary(json, id, placementCount);
+        Assert.Equal(0, placementCount);
+        return new PageSummary(id, placementCount);
     }
 
-    private static async Task AssertInvalidNameAsync(HttpClient client, string? name)
+    private static async Task<JsonElement> SavePlacementsAsync(HttpClient client, string path,
+        params (int Slot, string Kind)[] placements)
     {
-        using var response = await client.PostAsJsonAsync(PagesPath, new { name }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var payload = placements.Select(piece => new { slot = piece.Slot, kind = piece.Kind }).ToArray();
+        using var response = await client.PutAsJsonAsync(path, new { placements = payload }, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadJsonAsync(response);
     }
+
+    private static (int Slot, string Kind)[] FourPlacements() =>
+    [
+        (2, "cat"),
+        (3, "mushroom"),
+        (4, "candle"),
+        (5, "plant")
+    ];
+
+    private static (int Slot, string Kind)[] FivePlacements() =>
+    [
+        (2, "cat"),
+        (3, "mushroom"),
+        (4, "candle"),
+        (5, "plant"),
+        (6, "cat")
+    ];
 
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string path)
     {
@@ -219,11 +307,20 @@ public sealed class BookShelfPagesTests
         return document.RootElement.Clone();
     }
 
-    private static void AssertSummary(JsonElement value, string expectedId, string expectedName)
+    private static void AssertPageList(JsonElement value, params (string Id, int PlacementCount)[] expected)
+    {
+        var pages = value.EnumerateArray().ToArray();
+        Assert.Equal(expected.Length, pages.Length);
+        for (var index = 0; index < expected.Length; index++)
+            AssertSummary(pages[index], expected[index].Id, expected[index].PlacementCount);
+    }
+
+    private static void AssertSummary(JsonElement value, string expectedId, int expectedPlacementCount)
     {
         Assert.Equal(expectedId, value.GetProperty("id").GetString());
-        Assert.Equal(expectedName, value.GetProperty("name").GetString());
-        Assert.Equal(new[] { "id", "name" }, value.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(expectedPlacementCount, value.GetProperty("placementCount").GetInt32());
+        Assert.Equal(new[] { "id", "placementCount" },
+            value.EnumerateObject().Select(property => property.Name));
     }
 
     private static void AssertLayout(JsonElement value, bool saved, params (int Slot, string Kind)[] expected)
@@ -241,5 +338,5 @@ public sealed class BookShelfPagesTests
     private static string OwnerKey(string subject) => Convert.ToHexStringLower(SHA256.HashData(
         JsonSerializer.SerializeToUtf8Bytes(new[] { "urn:mylittlelibrary:tests", subject })));
 
-    private sealed record PageSummary(string Id, string Name);
+    private sealed record PageSummary(string Id, int PlacementCount);
 }
