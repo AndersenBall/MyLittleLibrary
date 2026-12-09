@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BulkImportBooksData, BulkImportBooksErrors, BulkImportBooksResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryStatsData, GetLibraryStatsResponses, ListBooksData, ListBooksResponses, RemoveFromLibraryData, RemoveFromLibraryErrors, RemoveFromLibraryResponses, RemoveReadingStateData, RemoveReadingStateErrors, RemoveReadingStateResponses, SaveBookData, SaveBookErrors, SaveBookResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookCopyData, UpdateBookCopyErrors, UpdateBookCopyResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
+import type { BulkImportBooksData, BulkImportBooksErrors, BulkImportBooksResponses, GetBookDetailsData, GetBookDetailsErrors, GetBookDetailsResponses, GetBookShelfData, GetBookShelfResponses, GetCatalogEditionsData, GetCatalogEditionsErrors, GetCatalogEditionsResponses, GetHealthData, GetHealthResponses, GetLibraryStatsData, GetLibraryStatsResponses, ListBooksData, ListBooksResponses, RemoveFromLibraryData, RemoveFromLibraryErrors, RemoveFromLibraryResponses, RemoveReadingStateData, RemoveReadingStateErrors, RemoveReadingStateResponses, SaveBookData, SaveBookErrors, SaveBookResponses, SaveBookShelfData, SaveBookShelfErrors, SaveBookShelfResponses, SearchCatalogData, SearchCatalogErrors, SearchCatalogResponses, UpdateBookCopyData, UpdateBookCopyErrors, UpdateBookCopyResponses, UpdateBookReadingStateData, UpdateBookReadingStateErrors, UpdateBookReadingStateResponses, UpdateBookReviewData, UpdateBookReviewErrors, UpdateBookReviewResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,17 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+export const getBookShelf = <ThrowOnError extends boolean = false>(options?: Options<GetBookShelfData, ThrowOnError>): RequestResult<GetBookShelfResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetBookShelfResponses, unknown, ThrowOnError>({ url: '/api/book-shelf', ...options });
+
+export const saveBookShelf = <ThrowOnError extends boolean = false>(options: Options<SaveBookShelfData, ThrowOnError>): RequestResult<SaveBookShelfResponses, SaveBookShelfErrors, ThrowOnError> => (options.client ?? client).put<SaveBookShelfResponses, SaveBookShelfErrors, ThrowOnError>({
+    url: '/api/book-shelf',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 export const searchCatalog = <ThrowOnError extends boolean = false>(options?: Options<SearchCatalogData, ThrowOnError>): RequestResult<SearchCatalogResponses, SearchCatalogErrors, ThrowOnError> => (options?.client ?? client).get<SearchCatalogResponses, SearchCatalogErrors, ThrowOnError>({ url: '/api/catalog/search', ...options });
 
