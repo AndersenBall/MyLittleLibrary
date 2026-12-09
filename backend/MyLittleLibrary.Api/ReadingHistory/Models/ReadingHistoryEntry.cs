@@ -74,7 +74,7 @@ internal sealed class ReadingHistory_ByBook : AbstractIndexCreationTask<ReadingH
         public DateOnly? FinishDate { get; set; }
         public EditionFormat? Format { get; set; }
         public decimal? Rating { get; set; }
-        public string TitleSort { get; set; } = null!;
+        public DateOnly LastReadDate { get; set; }
     }
 
     public ReadingHistory_ByBook() => Map = entries =>
@@ -91,6 +91,6 @@ internal sealed class ReadingHistory_ByBook : AbstractIndexCreationTask<ReadingH
             FinishDate = entry.FinishDate,
             Format = entry.Format,
             Rating = entry.Rating,
-            TitleSort = work.Title.ToLowerInvariant()
+            LastReadDate = entry.FinishDate ?? entry.StartDate ?? DateOnly.MinValue
         };
 }
