@@ -17,7 +17,7 @@ public sealed class GalleryFilteringTests
         await using var api = new ApiScenario();
         await SeedAsync(api, ("OL1W", "Library only"), ("OL2W", "History only"), ("OL3W", "Both"), ("OL4W", "Bob"));
         await SeedEntryAsync(api, "Alice", "OL1W", library: true);
-        await SeedEntryAsync(api, "Alice", "OL2W", state: ReadingState.Read);
+        await SeedEntryAsync(api, "Alice", "OL2W", state: ReadingState.Read, finish: new(2026, 1, 1));
         await SeedEntryAsync(api, "Alice", "OL3W", library: true, state: ReadingState.ToBeRead);
         await SeedEntryAsync(api, "Bob", "OL4W", library: true, state: ReadingState.Read);
 
@@ -27,7 +27,7 @@ public sealed class GalleryFilteringTests
         Assert.Null(Assert.Single(library.Items, x => x.WorkId == "OL1W").ReadingState);
 
         var history = await GetPageAsync(api.CreateClient("Alice"), "history");
-        Assert.Equal(["OL3W", "OL2W"], history.Items.Select(x => x.WorkId));
+        Assert.Equal(["OL2W", "OL3W"], history.Items.Select(x => x.WorkId));
         Assert.Equal(2, history.TotalCount);
         Assert.Equal(["OL4W"], (await GetPageAsync(api.CreateClient("Bob"), "history")).Items.Select(x => x.WorkId));
     }
@@ -51,12 +51,12 @@ public sealed class GalleryFilteringTests
 
         foreach (var (filter, expected) in new (string, string[])[]
         {
-            ("state=Read", ["OL1W", "OL2W"]), ("state=ToBeRead", ["OL3W"]),
+            ("state=Read", ["OL2W", "OL1W"]), ("state=ToBeRead", ["OL3W"]),
             ("state=CurrentlyReading", ["OL4W"]), ("state=DidNotFinish", ["OL5W"]),
             ("startedFrom=2026-03-01", ["OL4W"]), ("finishedTo=2026-01-31", ["OL1W"]),
-            ("minRating=4.5", ["OL1W", "OL2W"]), ("minRating=5", ["OL2W"]),
-            ("unrated=true", ["OL5W", "OL4W", "OL3W"]),
-            ("format=Audiobook", ["OL5W", "OL1W"])
+            ("minRating=4.5", ["OL2W", "OL1W"]), ("minRating=5", ["OL2W"]),
+            ("unrated=true", ["OL4W", "OL3W", "OL5W"]),
+            ("format=Audiobook", ["OL1W", "OL5W"])
         })
             Assert.Equal(expected, (await GetPageAsync(api.Client, "history&" + filter)).Items.Select(x => x.WorkId));
 
@@ -69,22 +69,24 @@ public sealed class GalleryFilteringTests
     }
 
     [Fact]
-    public async Task PagingOrderingTitleUpdatesAndOrphansUseRavenResults()
+    public async Task ViewsSortByTheirOwnDatesBeforePagingAndExcludeOrphans()
     {
         await using var api = new ApiScenario();
         await SeedAsync(api, ("OL1W", "zeta"), ("OL2W", "Alpha"), ("OL3W", "alpha"), ("OL4W", "beta"));
         var added = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         foreach (var id in new[] { "OL4W", "OL3W", "OL2W", "OL1W" })
             await SeedEntryAsync(api, "Reader", id, library: true, state: ReadingState.Read,
-                added: id == "OL4W" ? added.AddDays(1) : added);
+                added: id == "OL3W" ? added.AddDays(1) : added,
+                start: id is "OL3W" or "OL4W" ? new(2026, 2, 1) : null,
+                finish: id switch { "OL4W" => new(2026, 3, 1), "OL2W" => new(2026, 2, 1), _ => null });
         await SeedEntryAsync(api, "Reader", "OL404W", state: ReadingState.Read);
 
         var first = await GetPageAsync(api.Client, "history&state=Read&page=1&pageSize=2");
         var second = await GetPageAsync(api.Client, "history&state=Read&page=2&pageSize=2");
         Assert.Equal(4, first.TotalCount); // The orphan is excluded from both count and items.
         Assert.Equal(4, second.TotalCount);
-        Assert.Equal(["OL2W", "OL3W"], first.Items.Select(x => x.WorkId));
-        Assert.Equal(["OL4W", "OL1W"], second.Items.Select(x => x.WorkId));
+        Assert.Equal(["OL4W", "OL2W"], first.Items.Select(x => x.WorkId));
+        Assert.Equal(["OL3W", "OL1W"], second.Items.Select(x => x.WorkId));
         var beyond = await GetPageAsync(api.Client, "history&page=3&pageSize=2");
         Assert.Empty(beyond.Items);
         Assert.Equal(4, beyond.TotalCount);
@@ -95,12 +97,13 @@ public sealed class GalleryFilteringTests
         var librarySecond = await GetPageAsync(api.Client, "library&page=2&pageSize=2");
         Assert.Equal(4, libraryFirst.TotalCount);
         Assert.Equal(4, librarySecond.TotalCount);
-        Assert.Equal(["OL4W", "OL1W"], libraryFirst.Items.Select(x => x.WorkId));
-        Assert.Equal(["OL2W", "OL3W"], librarySecond.Items.Select(x => x.WorkId));
+        Assert.Equal(["OL3W", "OL1W"], libraryFirst.Items.Select(x => x.WorkId));
+        Assert.Equal(["OL2W", "OL4W"], librarySecond.Items.Select(x => x.WorkId));
 
         using (var session = api.Store.OpenAsyncSession())
         {
-            session.Advanced.Patch<LibraryBook, string>(LibraryBook.DocumentId("OL1W"), work => work.Title, "aardvark");
+            var entry = await session.LoadAsync<ReadingHistoryEntry>(ReadingHistoryEntry.DocumentId(OwnerKey("Reader"), "OL1W"), Ct);
+            entry.FinishDate = new(2026, 4, 1);
             await session.SaveChangesAsync(Ct);
         }
         var moved = await GetPageAsync(api.Client, "history&page=1&pageSize=1");

@@ -137,7 +137,7 @@ public static class ReadingHistoryHandler
 
         var ordered = view == "library"
             ? query.OrderByDescending(entry => entry.AddedToLibraryAt).ThenBy(entry => entry.WorkId)
-            : query.OrderBy(entry => entry.TitleSort).ThenBy(entry => entry.WorkId);
+            : query.OrderByDescending(entry => entry.LastReadDate).ThenBy(entry => entry.WorkId);
         var entries = await ordered.OfType<ReadingHistoryEntry>().Skip((int)offset).Take(requestedPageSize).ToListAsync(ct);
         var works = await session.LoadAsync<LibraryBook>(entries.Select(entry => LibraryBook.DocumentId(entry.WorkId)), ct);
         var items = entries.Select(entry =>
