@@ -1,12 +1,13 @@
 import { createClient } from './generated/client';
 import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, SaveBookShelfRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import {
-  bulkImportBooks, getBookDetails, getBookShelf, getCatalogEditions as editions, getLibraryStats, listBooks,
+  bulkImportBooks, createBookShelfPage, getBookDetails, getBookShelf, getBookShelfPage,
+  getCatalogEditions as editions, getLibraryStats, listBooks, listBookShelfPages,
   removeFromLibrary, removeReadingState, saveBook, searchCatalog as search, updateBookCopy,
-  saveBookShelf, updateBookReadingState, updateBookReview,
+  saveBookShelf, saveBookShelfPage, updateBookReadingState, updateBookReview,
 } from './generated/sdk.gen';
 export type {
-  BookDetails, BookGalleryEntry, BookShelfLayout, SaveBookShelfRequest, BulkImportResult, BulkImportRow, BulkImportResponse,
+  BookDetails, BookGalleryEntry, BookShelfLayout, BookShelfPageSummary, SaveBookShelfRequest, BulkImportResult, BulkImportRow, BulkImportResponse,
   CatalogEdition, CatalogWork, CopyDetails, EditionFormat, ReadingState,
 } from './generated/types.gen';
 export type GalleryQuery = Omit<ListBooksData['query'], 'view' | 'state' | 'format' | 'minRating'> & {
@@ -32,7 +33,14 @@ function observeStatus(onStatus?: StatusObserver): typeof fetch | undefined {
 
 export function createLibraryApi(getAccessToken?: () => Promise<string>) {
   const client = createClient({ baseUrl: window.location.origin, cache: 'no-store', redirect: 'error' });
-  let pendingShelfSave: Promise<unknown> | undefined;
+  const pendingShelfSaves = new Map<string, Promise<unknown>>();
+  let shelfWrite: Promise<unknown> | undefined;
+  function writeShelf<T>(write: () => Promise<T>) {
+    // Pages share one owner document. Serialize writes from this client.
+    const request = Promise.resolve(shelfWrite).catch(() => undefined).then(write);
+    shelfWrite = request;
+    return request.finally(() => { if (shelfWrite === request) shelfWrite = undefined; });
+  }
   // The API's fallback authorization policy applies even without per-route OpenAPI security metadata.
   if (getAccessToken) client.interceptors.request.use(async request => {
     request.headers.set('Authorization', `Bearer ${await getAccessToken()}`);
@@ -51,16 +59,24 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async getStats(signal?: AbortSignal) {
       return (await getLibraryStats({ client, signal, throwOnError: true })).data;
     },
-    async getBookShelf(signal: AbortSignal) {
-      // Reopening the tab must not load a layout older than an in-flight save.
-      await pendingShelfSave?.catch(() => undefined);
-      return (await getBookShelf({ client, signal, throwOnError: true })).data;
+    async listBookShelfPages(signal: AbortSignal) {
+      return (await listBookShelfPages({ client, signal, throwOnError: true })).data;
     },
-    async saveBookShelf(body: SaveBookShelfRequest) {
-      const request = saveBookShelf({ client, body, keepalive: true, throwOnError: true });
-      pendingShelfSave = request;
+    async createBookShelfPage(previousPageId: string) {
+      return (await writeShelf(() => createBookShelfPage({ client, body: { previousPageId }, throwOnError: true }))).data;
+    },
+    async getBookShelf(pageId: string, signal: AbortSignal) {
+      // Reopening the tab must not load a layout older than an in-flight save.
+      await pendingShelfSaves.get(pageId)?.catch(() => undefined);
+      const options = { client, signal, throwOnError: true } as const;
+      return (await (pageId === 'main' ? getBookShelf(options) : getBookShelfPage({ ...options, path: { pageId } }))).data;
+    },
+    async saveBookShelf(pageId: string, body: SaveBookShelfRequest) {
+      const options = { client, body, keepalive: true, throwOnError: true } as const;
+      const request = writeShelf(() => pageId === 'main' ? saveBookShelf(options) : saveBookShelfPage({ ...options, path: { pageId } }));
+      pendingShelfSaves.set(pageId, request);
       try { await request; }
-      finally { if (pendingShelfSave === request) pendingShelfSave = undefined; }
+      finally { if (pendingShelfSaves.get(pageId) === request) pendingShelfSaves.delete(pageId); }
     },
     async getBookDetails(workId: string, signal?: AbortSignal) {
       return (await getBookDetails({ client, path: { workId }, signal, throwOnError: true })).data;

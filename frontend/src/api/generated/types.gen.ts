@@ -47,6 +47,11 @@ export type BookShelfLayout = {
     placements: Array<BookShelfPlacedPiece>;
 };
 
+export type BookShelfPageSummary = {
+    id: string;
+    placementCount: number;
+};
+
 export type BookShelfPlacedPiece = {
     slot: number;
     kind: string;
@@ -130,6 +135,10 @@ export type CopyDetails = {
     pageCount?: number | null;
     format?: EditionFormat | null;
     isbn?: string | null;
+};
+
+export type CreateBookShelfPageRequest = {
+    previousPageId: string;
 };
 
 export type EditionFormat = 'Print' | 'Ebook' | 'Audiobook';
@@ -247,6 +256,10 @@ export type SaveBookShelfErrors = {
      * Bad Request
      */
     400: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
 };
 
 export type SaveBookShelfError = SaveBookShelfErrors[keyof SaveBookShelfErrors];
@@ -259,6 +272,111 @@ export type SaveBookShelfResponses = {
 };
 
 export type SaveBookShelfResponse = SaveBookShelfResponses[keyof SaveBookShelfResponses];
+
+export type ListBookShelfPagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/book-shelf/pages';
+};
+
+export type ListBookShelfPagesResponses = {
+    /**
+     * OK
+     */
+    200: Array<BookShelfPageSummary>;
+};
+
+export type ListBookShelfPagesResponse = ListBookShelfPagesResponses[keyof ListBookShelfPagesResponses];
+
+export type CreateBookShelfPageData = {
+    body: CreateBookShelfPageRequest;
+    path?: never;
+    query?: never;
+    url: '/api/book-shelf/pages';
+};
+
+export type CreateBookShelfPageErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type CreateBookShelfPageError = CreateBookShelfPageErrors[keyof CreateBookShelfPageErrors];
+
+export type CreateBookShelfPageResponses = {
+    /**
+     * Created
+     */
+    201: BookShelfPageSummary;
+};
+
+export type CreateBookShelfPageResponse = CreateBookShelfPageResponses[keyof CreateBookShelfPageResponses];
+
+export type GetBookShelfPageData = {
+    body?: never;
+    path: {
+        pageId: string;
+    };
+    query?: never;
+    url: '/api/book-shelf/pages/{pageId}';
+};
+
+export type GetBookShelfPageErrors = {
+    /**
+     * Not Found
+     */
+    404: unknown;
+};
+
+export type GetBookShelfPageResponses = {
+    /**
+     * OK
+     */
+    200: BookShelfLayout;
+};
+
+export type GetBookShelfPageResponse = GetBookShelfPageResponses[keyof GetBookShelfPageResponses];
+
+export type SaveBookShelfPageData = {
+    body: SaveBookShelfRequest;
+    path: {
+        pageId: string;
+    };
+    query?: never;
+    url: '/api/book-shelf/pages/{pageId}';
+};
+
+export type SaveBookShelfPageErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type SaveBookShelfPageError = SaveBookShelfPageErrors[keyof SaveBookShelfPageErrors];
+
+export type SaveBookShelfPageResponses = {
+    /**
+     * OK
+     */
+    200: BookShelfLayout;
+};
+
+export type SaveBookShelfPageResponse = SaveBookShelfPageResponses[keyof SaveBookShelfPageResponses];
 
 export type SearchCatalogData = {
     body?: never;

@@ -95,7 +95,17 @@ api.MapGet("/stats", StatsHandler.GetStats)
 var bookShelf = api.MapGroup("/book-shelf").WithTags("Book Shelf");
 bookShelf.MapGet("", BookShelfHandler.Get).WithName("getBookShelf");
 bookShelf.MapPut("", BookShelfHandler.Save).WithName("saveBookShelf")
-    .ProducesProblem(StatusCodes.Status400BadRequest);
+    .ProducesProblem(StatusCodes.Status400BadRequest)
+    .ProducesProblem(StatusCodes.Status409Conflict);
+bookShelf.MapGet("/pages", BookShelfHandler.ListPages).WithName("listBookShelfPages");
+bookShelf.MapPost("/pages", BookShelfHandler.CreatePage).WithName("createBookShelfPage")
+    .ProducesProblem(StatusCodes.Status400BadRequest)
+    .ProducesProblem(StatusCodes.Status409Conflict);
+bookShelf.MapGet("/pages/{pageId:guid}", BookShelfHandler.GetPage).WithName("getBookShelfPage");
+bookShelf.MapPut("/pages/{pageId:guid}", BookShelfHandler.SavePage).WithName("saveBookShelfPage")
+    .ProducesProblem(StatusCodes.Status400BadRequest)
+    .ProducesProblem(StatusCodes.Status404NotFound)
+    .ProducesProblem(StatusCodes.Status409Conflict);
 
 app.Run();
 

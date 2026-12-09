@@ -2,10 +2,13 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Session;
+using Raven.Client.Exceptions;
 
 public static class BookShelfHandler
 {
     private const int SlotCount = 28;
+    private const int MaxAdditionalPages = 30;
+    private const int MinimumPlacementsForNextPage = 5;
     private static readonly HashSet<string> Colors = new(StringComparer.Ordinal)
     {
         "fern", "moon", "honey", "navy", "teal", "burgundy", "plum", "ochre", "olive", "walnut",
@@ -16,13 +19,56 @@ public static class BookShelfHandler
     {
         using var session = store.OpenAsyncSession();
         var shelf = await session.LoadAsync<BookShelfDocument>(Id(user), ct);
-        if (shelf is null) return TypedResults.Ok(new BookShelfLayout(false, []));
-        var works = await LoadWorks(shelf.Placements, session, ct);
-        return TypedResults.Ok(ToLayout(shelf.Placements, works));
+        if (shelf?.Placements is not { } placements) return TypedResults.Ok(new BookShelfLayout(false, []));
+        return TypedResults.Ok(ToLayout(placements, await LoadWorks(placements, session, ct)));
     }
 
-    public static async Task<Results<Ok<BookShelfLayout>, ProblemHttpResult>> Save(
-        SaveBookShelfRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    public static async Task<Ok<BookShelfPageSummary[]>> ListPages(ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    {
+        using var session = store.OpenAsyncSession();
+        var shelf = await session.LoadAsync<BookShelfDocument>(Id(user), ct);
+        return TypedResults.Ok<BookShelfPageSummary[]>([new("main", shelf?.Placements?.Length ?? 0), .. shelf?.Pages.Select(page => page.ToSummary()) ?? []]);
+    }
+
+    public static async Task<Results<Created<BookShelfPageSummary>, ProblemHttpResult>> CreatePage(
+        CreateBookShelfPageRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.PreviousPageId)) return Invalid("The previous shelf page is required.");
+
+        using var session = store.OpenAsyncSession();
+        var shelf = await LoadForWrite(session, user, ct);
+        var previous = shelf.Pages.LastOrDefault()?.ToSummary() ?? new("main", shelf.Placements?.Length ?? 0);
+        if (!string.Equals(request.PreviousPageId, previous.Id, StringComparison.Ordinal))
+            return TypedResults.Problem(detail: "The last shelf page has changed. Refresh and try again.", statusCode: 409);
+        if (previous.PlacementCount < MinimumPlacementsForNextPage)
+            return Invalid("Put at least 5 items on this shelf to unlock the next page.");
+        if (shelf.Pages.Count >= MaxAdditionalPages) return Invalid("You can add up to 30 additional shelves.");
+        var page = new BookShelfPageDocument { PageId = Guid.NewGuid() };
+        shelf.Pages.Add(page);
+        if (await SaveChanges(session, ct) is { } conflict) return conflict;
+        var summary = page.ToSummary();
+        return TypedResults.Created($"/api/book-shelf/pages/{summary.Id}", summary);
+    }
+
+    public static async Task<Results<Ok<BookShelfLayout>, NotFound>> GetPage(
+        Guid pageId, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+    {
+        using var session = store.OpenAsyncSession();
+        var shelf = await session.LoadAsync<BookShelfDocument>(Id(user), ct);
+        if (shelf?.Pages.Find(page => page.PageId == pageId) is not { } found) return TypedResults.NotFound();
+        return TypedResults.Ok(ToLayout(found.Placements, await LoadWorks(found.Placements, session, ct)));
+    }
+
+    public static Task<Results<Ok<BookShelfLayout>, ProblemHttpResult>> Save(
+        SaveBookShelfRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        SaveLayout(null, request, user, store, ct);
+
+    public static Task<Results<Ok<BookShelfLayout>, ProblemHttpResult>> SavePage(
+        Guid pageId, SaveBookShelfRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct) =>
+        SaveLayout(pageId, request, user, store, ct);
+
+    private static async Task<Results<Ok<BookShelfLayout>, ProblemHttpResult>> SaveLayout(
+        Guid? pageId, SaveBookShelfRequest request, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (request.Placements is not { Length: <= SlotCount } placements)
             return Invalid("Provide a list of up to 28 shelf placements.");
@@ -35,15 +81,37 @@ public static class BookShelfHandler
         }
 
         using var session = store.OpenAsyncSession();
+        var shelf = await LoadForWrite(session, user, ct);
+        var page = pageId is null ? null : shelf.Pages.Find(item => item.PageId == pageId);
+        if (pageId is not null && page is null) return TypedResults.Problem(detail: "Shelf not found.", statusCode: 404);
         var works = await LoadWorks(placements, session, ct);
         if (placements.Any(piece => piece.WorkId is { } id && works.GetValueOrDefault(LibraryBook.DocumentId(id)) is null))
             return Invalid("A referenced book does not exist in the catalog.");
 
-        // The entire layout is one document. Saving a newer arrangement replaces it atomically.
         var sorted = placements.OrderBy(piece => piece.Slot).ToArray();
-        await session.StoreAsync(new BookShelfDocument { Placements = sorted }, Id(user), ct);
-        await session.SaveChangesAsync(ct);
+        if (page is null) shelf.Placements = sorted;
+        else page.Placements = sorted;
+        if (await SaveChanges(session, ct) is { } conflict) return conflict;
         return TypedResults.Ok(ToLayout(sorted, works));
+    }
+
+    private static async Task<BookShelfDocument> LoadForWrite(IAsyncDocumentSession session, ClaimsPrincipal user, CancellationToken ct)
+    {
+        session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
+        var id = Id(user);
+        if (await session.LoadAsync<BookShelfDocument>(id, ct) is { } existing) return existing;
+        var shelf = new BookShelfDocument();
+        await session.StoreAsync(shelf, string.Empty, id, ct);
+        return shelf;
+    }
+
+    private static async Task<ProblemHttpResult?> SaveChanges(IAsyncDocumentSession session, CancellationToken ct)
+    {
+        try { await session.SaveChangesAsync(ct); return null; }
+        catch (ConcurrencyException)
+        {
+            return TypedResults.Problem(detail: "Another shelf change was saved first. Please try again.", statusCode: 409);
+        }
     }
 
     private static string Id(ClaimsPrincipal user) => BookShelfDocument.DocumentId(LibraryAuthentication.OwnerKey(user));
