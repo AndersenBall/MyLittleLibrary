@@ -10,6 +10,13 @@ main:has(> .shelf-page) { width: min(1480px, calc(100% - clamp(20px, 4vw, 48px))
 .shelf-spine > span { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 100%; }
 .spine-moon { --cloth: #565475; height: 87%; }
 .spine-honey { --cloth: #9c523b; height: 78%; }
+.spine-navy { --cloth: #304568; height: 88%; }
+.spine-teal { --cloth: #286d70; height: 83%; }
+.spine-burgundy { --cloth: #783747; height: 92%; }
+.spine-plum { --cloth: #704866; height: 80%; }
+.spine-ochre { --cloth: #896322; height: 86%; }
+.spine-olive { --cloth: #626736; height: 90%; }
+.spine-walnut { --cloth: #654538; height: 84%; }
 .library-book-picker summary { padding: 8px 0; cursor: pointer; font-weight: 700; }
 .library-book-picker { container-type: inline-size; }
 .shelf-library-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
