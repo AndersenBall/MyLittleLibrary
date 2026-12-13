@@ -179,7 +179,11 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 
 .edition-details { margin: 9px 0 16px; color: #8a948d; font-size: .72rem; line-height: 1.45; }
 .edition-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
-.stats-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.stats-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.stats-retry { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.stats-month-target { fill: transparent; cursor: pointer; }
+.stats-month-target[aria-pressed='true'] { fill: #2f5b4b26; }
+.stats-month-target:focus-visible { outline: none; stroke: #2f5b4b; stroke-width: 2; }
 .stats-totals, .stats-charts { display: grid; gap: 16px; }
 .stats-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; }
 .stats-charts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }

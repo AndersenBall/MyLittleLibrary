@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, DefaultZIndexes, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, usePlotArea } from 'recharts';
 import type { LibraryApi } from '../api/api';
 import { paths } from '../app/routes';
 
@@ -33,8 +33,11 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
   }, [api, period, slideshow]);
 
   const stats = result?.period === period ? result.stats : undefined;
-  const status = failedPeriod === period ? <div className="status-panel error" role="alert">
-    <strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={() => setPeriod(current => ({ ...current }))}>Retry</button>
+  const failed = failedPeriod === period;
+  const retry = () => setPeriod(current => ({ ...current }));
+  const selectMonth = (month?: number) => setPeriod(current => current.month === month ? current : { ...current, month });
+  const status = failed ? <div className="status-panel error" role="alert">
+    <strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={retry}>Retry</button>
   </div> : <div className="status-panel" role="status"><span className="spinner" />Loading your stats…</div>;
 
   if (slideshow) return <main className="stats-slideshow">
@@ -42,6 +45,8 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
     {stats ? <StatsSlideshow stats={stats} /> : status}
   </main>;
 
+  // The monthly chart covers the whole year, so it can stay visible while another month loads.
+  const displayedResult = result && (period.year === undefined || period.year === result.stats.year) ? result : undefined;
   return <section className="page stats-page">
     <div className="page-heading compact">
       <div><p className="eyebrow">Your reading life</p><h1>Stats</h1><p className="lede">See what you’ve read and added to your library.</p></div>
@@ -57,16 +62,17 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
         </select>
       </label>
       <label>Month
-        <select value={period.month ?? ''} onChange={event => {
-          const month = Number(event.currentTarget.value) || undefined;
-          setPeriod(current => ({ ...current, month }));
-        }}>
+        <select value={period.month ?? ''} onChange={event => selectMonth(Number(event.currentTarget.value) || undefined)}>
           <option value="">All months</option>
           {fullMonths.map((month, index) => <option key={index} value={index + 1}>{month}</option>)}
         </select>
       </label>
+      {displayedResult && !stats && (failed ? <span className="stats-note" role="alert">
+        Couldn’t update the stats. Showing the previous period. <button className="stats-retry" type="button" onClick={retry}>Retry</button>
+      </span> : <span className="stats-note" role="status">Updating stats…</span>)}
     </div>}
-    {stats ? <StatsSummary stats={stats} month={period.month} /> : status}
+    {displayedResult ? <StatsSummary stats={displayedResult.stats} month={displayedResult.period.month}
+      selectedMonth={period.month} onSelectMonth={selectMonth} /> : status}
   </section>;
 }
 
@@ -150,7 +156,9 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
-function StatsSummary({ stats, month }: { stats: Stats; month?: number }) {
+function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
+  stats: Stats; month?: number; selectedMonth?: number; onSelectMonth: (month: number) => void;
+}) {
   const booksReadThisYear = countBooksReadThisYear(stats);
   const booksFinished = month === undefined ? booksReadThisYear : stats.booksReadByMonth[month - 1];
   const periodLabel = month === undefined ? String(stats.year) : `${fullMonths[month - 1]} ${stats.year}`;
@@ -165,16 +173,17 @@ function StatsSummary({ stats, month }: { stats: Stats; month?: number }) {
     <div className="stats-charts">
       <section className="stats-panel" aria-labelledby="reading-stats-heading">
         <h2 id="reading-stats-heading">Reading by month in {stats.year}</h2>
-        <p className="stats-note">Books finished each month in {stats.year}, based on the finish dates you’ve entered.</p>
+        <p className="stats-note">Books finished each month in {stats.year}, based on the finish dates you’ve entered.{booksReadThisYear > 0 && ' Select a column to filter by month.'}</p>
         {booksReadThisYear > 0 ? <>
-          <div className="stats-chart">
+          <div className="stats-chart stats-month-chart">
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={monthly} title="Books finished by month" margin={{ top: 8, right: 4 }}>
                 <CartesianGrid vertical={false} stroke="#e6e5dd" />
                 <XAxis dataKey="name" tickLine={false} tick={{ fontSize: 11 }} />
                 <YAxis allowDecimals={false} width={30} tickLine={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
+                <Tooltip cursor={{ fill: '#e9eee8', pointerEvents: 'none' }} />
                 <Bar dataKey="count" name="Books finished" fill="#2f5b4b" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                <MonthTargets selectedMonth={selectedMonth} onSelectMonth={onSelectMonth} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -204,6 +213,24 @@ function StatsSummary({ stats, month }: { stats: Stats; month?: number }) {
       </section>
     </div>
   </>;
+}
+
+function MonthTargets({ selectedMonth, onSelectMonth }: { selectedMonth?: number; onSelectMonth: (month: number) => void }) {
+  const plot = usePlotArea();
+  if (!plot) return null;
+  const columnWidth = plot.width / fullMonths.length;
+
+  return <ZIndexLayer zIndex={DefaultZIndexes.bar + 1}>{fullMonths.map((label, index) => {
+    const month = index + 1;
+    return <rect key={month} className="stats-month-target" x={plot.x + index * columnWidth} y={plot.y}
+      width={columnWidth} height={plot.height} role="button" tabIndex={0}
+      aria-label={`Filter stats to ${label}`} aria-pressed={month === selectedMonth}
+      onClick={() => onSelectMonth(month)} onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onSelectMonth(month);
+      }} />;
+  })}</ZIndexLayer>;
 }
 
 function ChartCounts({ title, entries }: { title: string; entries: { name: string; count: number }[] }) {
