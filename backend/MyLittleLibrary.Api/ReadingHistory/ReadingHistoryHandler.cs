@@ -9,7 +9,7 @@ public static class ReadingHistoryHandler
 {
     internal static async Task<(LibraryBook Work, ReadingHistoryEntry Entry, bool Created, bool LibraryAdded, bool HistoryAdded)> SaveBookAsync(
         ReadingHistoryEntry requested, string? editionId, IDocumentStore store, OpenLibraryClient openLibrary,
-        ILogger logger, CancellationToken ct)
+        ILogger logger, CancellationToken ct, bool inLibrary, DateOnly? libraryAddedDate = null)
     {
         var workId = requested.WorkId;
         if (!LibraryBook.IsValidWorkId(workId))
@@ -24,13 +24,16 @@ public static class ReadingHistoryHandler
         session.Advanced.OptimisticConcurrencyMode = OptimisticConcurrencyMode.Writes;
         var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
         var entry = await session.LoadAsync<ReadingHistoryEntry>(entryId, ct);
-        var libraryAdded = requested.AddedToLibraryAt is not null && entry?.AddedToLibraryAt is null;
+        var libraryAdded = inLibrary && entry?.AddedToLibraryAt is null;
         var historyAdded = requested.State is not null && entry?.State is null;
         if (work is { EditionsImported: true } && entry is not null && !libraryAdded && !historyAdded)
             return (work, entry, false, false, false);
 
         var workCreated = work is null;
         work = await CatalogHandler.StageAsync(session, work, workId, editionId, openLibrary, ct);
+        requested.AddedToLibraryAt = libraryAdded
+            ? libraryAddedDate is { } date ? LibraryTimestamp(date) : DateTimeOffset.UtcNow
+            : null;
         var created = entry is null;
         if (entry is null)
         {
@@ -170,6 +173,8 @@ public static class ReadingHistoryHandler
             return TypedResults.Problem(detail: copyError, statusCode: 400);
         if (!input.InLibrary && input.State is null)
             return TypedResults.Problem(detail: "Add the book to your library or choose a reading state.", statusCode: 400);
+        if (!input.InLibrary && input.LibraryAddedDate is not null)
+            return LibraryDateWithoutMembership();
 
         var reviewComment = input.ReviewComment?.Trim();
         var finishDate = input.State is { } state ? FinishDateOnCreate(state, input.FinishDate) : input.FinishDate;
@@ -183,15 +188,14 @@ public static class ReadingHistoryHandler
         var entry = new ReadingHistoryEntry
         {
             OwnerKey = LibraryAuthentication.OwnerKey(user),
-            WorkId = workId,
-            AddedToLibraryAt = input.InLibrary ? DateTimeOffset.UtcNow : null
+            WorkId = workId
         };
         entry.SetCopy(copy);
         entry.SetReading(input.State, input.Rating, string.IsNullOrEmpty(reviewComment) ? null : reviewComment,
             input.StartDate, finishDate);
         try
         {
-            var saved = await SaveBookAsync(entry, input.EditionId, store, catalog, logger, ct);
+            var saved = await SaveBookAsync(entry, input.EditionId, store, catalog, logger, ct, input.InLibrary, input.LibraryAddedDate);
             var result = saved.Entry.ToGallery(saved.Work);
             return saved.Created ? TypedResults.Created($"/api/reading-history/books/{workId}", result) : TypedResults.Ok(result);
         }
@@ -235,7 +239,7 @@ public static class ReadingHistoryHandler
         UpdateEntry(workId, input, input.State, user, store, ct);
 
     public static async Task<Results<Ok<BookGalleryEntry>, NotFound, ProblemHttpResult>> UpdateCopy(
-        string workId, CopyDetails input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+        string workId, UpdateBookCopyRequest input, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (!LibraryBook.IsValidWorkId(workId)) return TypedResults.NotFound();
         if (!input.TryNormalize(out var copy, out var copyError))
@@ -249,6 +253,11 @@ public static class ReadingHistoryHandler
         var work = await session.LoadAsync<LibraryBook>(LibraryBook.DocumentId(workId), ct);
         if (work is null) return TypedResults.NotFound();
 
+        if (input.LibraryAddedDate is { } date)
+        {
+            if (entry.AddedToLibraryAt is not { } addedAt) return LibraryDateWithoutMembership();
+            if (date != DateOnly.FromDateTime(addedAt.DateTime)) entry.AddedToLibraryAt = LibraryTimestamp(date);
+        }
         entry.SetCopy(copy);
         try { await session.SaveChangesAsync(ct); }
         catch (ConcurrencyException) { return EntryChanged(); }
@@ -283,6 +292,11 @@ public static class ReadingHistoryHandler
 
     private static ProblemHttpResult EntryChanged() =>
         TypedResults.Problem(detail: "This book changed. Reopen it to see the latest details.", statusCode: 409);
+
+    private static ProblemHttpResult LibraryDateWithoutMembership() =>
+        TypedResults.Problem(detail: "Only books in your library have a date added.", statusCode: 400);
+
+    private static DateTimeOffset LibraryTimestamp(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     private static bool AllowsReview(ReadingState? state) => state is ReadingState.Read or ReadingState.DidNotFinish;
 

@@ -84,12 +84,11 @@ public static class BulkImportHandler
                 var entry = new ReadingHistoryEntry
                 {
                     OwnerKey = ownerKey,
-                    WorkId = workId,
-                    AddedToLibraryAt = row.IsOwned ? DateTimeOffset.UtcNow : null
+                    WorkId = workId
                 };
                 entry.SetCopy(copy);
                 entry.SetReading(row.State, row.Rating, startDate: row.StartDate, finishDate: finishDate);
-                var saved = await ReadingHistoryHandler.SaveBookAsync(entry, row.EditionId, store, catalog, logger, ct);
+                var saved = await ReadingHistoryHandler.SaveBookAsync(entry, row.EditionId, store, catalog, logger, ct, row.IsOwned);
                 results[index] = new()
                 {
                     Status = (saved.LibraryAdded, saved.HistoryAdded) switch

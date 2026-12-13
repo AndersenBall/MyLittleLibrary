@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { apiMessage, type CatalogEdition, type CopyDetails, type EditionFormat } from '../api/api';
+import { apiMessage, type CatalogEdition, type CopyDetails, type EditionFormat, type UpdateBookCopyRequest } from '../api/api';
 import { EditableDropdown } from './EditableDropdown';
 
 export type CopyOptions = { initial: CopyDetails; suggestions?: CatalogEdition[] };
@@ -48,12 +48,13 @@ export function CopyFields({ value, suggestions = [], onChange, disabled }: {
   </fieldset>;
 }
 
-export function CopyDetailsDialog({ title, heading, initial, suggestions, onClose, onSave }: CopyOptions & {
-  title: string; heading: string; onClose: () => void; onSave: (copy: CopyDetails) => Promise<void>;
+export function CopyDetailsDialog({ title, heading, initial, suggestions, initialLibraryDate, onClose, onSave }: CopyOptions & {
+  title: string; heading: string; initialLibraryDate?: string; onClose: () => void; onSave: (copy: UpdateBookCopyRequest) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [copy, setCopy] = useState(() => copyValues(initial));
+  const [libraryAddedDate, setLibraryAddedDate] = useState(initialLibraryDate ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -73,10 +74,17 @@ export function CopyDetailsDialog({ title, heading, initial, suggestions, onClos
       event.preventDefault();
       if (saving) return;
       setSaving(true); setError('');
-      try { await onSave(copy); close(); }
+      try {
+        await onSave(libraryAddedDate && libraryAddedDate !== initialLibraryDate ? { ...copy, libraryAddedDate } : copy);
+        close();
+      }
       catch (error) { setError(apiMessage(error, 'Couldn’t save your copy. Please try again.')); setSaving(false); }
     }}>
       <h2 id={id}>{heading}</h2><p className="rating-book-title">{title}</p>
+      {initialLibraryDate !== undefined && <label className="review-field">Date added to library
+        <input type="date" value={libraryAddedDate} min="0001-01-01" max="9999-12-31" required disabled={saving}
+          onChange={event => setLibraryAddedDate(event.currentTarget.value)} />
+      </label>}
       <CopyFields value={copy} suggestions={suggestions} onChange={setCopy} disabled={saving} />
       {error && <p className="form-message" role="alert">{error}</p>}
       <div className="rating-actions"><button className="button button-secondary" type="button" disabled={saving} onClick={close}>Cancel</button>
