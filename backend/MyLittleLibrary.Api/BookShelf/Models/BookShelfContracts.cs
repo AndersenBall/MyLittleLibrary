@@ -7,4 +7,9 @@ public sealed record BookShelfPlacedPiece(int Slot, string Kind, string? WorkId,
 
 public sealed record CreateBookShelfPageRequest(string PreviousPageId);
 
-public sealed record BookShelfPageSummary(string Id, int PlacementCount);
+public sealed record BookShelfPageSummary(string Id, int PlacementCount, string[] BookWorkIds)
+{
+    public static BookShelfPageSummary FromPlacements(string id, BookShelfPlacement[] placements) =>
+        new(id, placements.Length, placements
+            .Select(piece => piece.WorkId).OfType<string>().Distinct(StringComparer.Ordinal).ToArray());
+}

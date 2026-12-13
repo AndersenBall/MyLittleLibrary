@@ -16,5 +16,5 @@ public sealed class BookShelfPageDocument
     public required Guid PageId { get; init; }
     public BookShelfPlacement[] Placements { get; set; } = [];
 
-    public BookShelfPageSummary ToSummary() => new(PageId.ToString("D"), Placements.Length);
+    public BookShelfPageSummary ToSummary() => BookShelfPageSummary.FromPlacements(PageId.ToString("D"), Placements);
 }

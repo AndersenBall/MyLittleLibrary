@@ -50,6 +50,7 @@ export type BookShelfLayout = {
 export type BookShelfPageSummary = {
     id: string;
     placementCount: number;
+    bookWorkIds: Array<string>;
 };
 
 export type BookShelfPlacedPiece = {
