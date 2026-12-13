@@ -1,5 +1,5 @@
 import { createClient } from './generated/client';
-import type { BulkImportRow, CopyDetails, EditionFormat, ListBooksData, ReadingState, SaveBookRequest, SaveBookShelfRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
+import type { BulkImportRow, CopyDetails, EditionFormat, GetLibraryStatsData, ListBooksData, ReadingState, SaveBookRequest, SaveBookShelfRequest, UpdateBookReadingStateRequest, UpdateBookReviewRequest } from './generated/types.gen';
 import {
   bulkImportBooks, createBookShelfPage, getBookDetails, getBookShelf, getBookShelfPage,
   getCatalogEditions as editions, getLibraryStats, listBooks, listBookShelfPages,
@@ -56,8 +56,8 @@ export function createLibraryApi(getAccessToken?: () => Promise<string>) {
     async listBooks({ minRating, ...query }: GalleryQuery, signal: AbortSignal) {
       return (await listBooks({ client, query: { ...query, minRating: minRating?.toString() }, signal, throwOnError: true })).data;
     },
-    async getStats(signal?: AbortSignal) {
-      return (await getLibraryStats({ client, signal, throwOnError: true })).data;
+    async getStats(signal: AbortSignal, query?: GetLibraryStatsData['query']) {
+      return (await getLibraryStats({ client, query, signal, throwOnError: true })).data;
     },
     async listBookShelfPages(signal: AbortSignal) {
       return (await listBookShelfPages({ client, signal, throwOnError: true })).data;

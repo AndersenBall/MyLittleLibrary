@@ -5,32 +5,36 @@ import type { LibraryApi } from '../api/api';
 import { paths } from '../app/routes';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
+const fullMonthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
 const months = Array.from({ length: 12 }, (_, index) => monthFormat.format(new Date(Date.UTC(2000, index, 1))));
+const fullMonths = months.map((_, index) => fullMonthFormat.format(new Date(Date.UTC(2000, index, 1))));
 const number = new Intl.NumberFormat();
 const genreLimit = 8;
 type Stats = Awaited<ReturnType<LibraryApi['getStats']>>;
+type Period = { year?: number; month?: number };
 
 function countBooksReadThisYear(stats: Stats) {
   return stats.booksReadByMonth.reduce((total, count) => total + count, 0);
 }
 
 export default function StatsPage({ api, slideshow = false }: { api: LibraryApi; slideshow?: boolean }) {
-  const [stats, setStats] = useState<Stats>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [period, setPeriod] = useState<Period>({});
+  const [result, setResult] = useState<{ period: Period; stats: Stats }>();
+  const [failedPeriod, setFailedPeriod] = useState<Period>();
 
   useEffect(() => {
     const controller = new AbortController();
-    void api.getStats(controller.signal).then(data => {
-      if (!controller.signal.aborted) setStats(data);
+    void api.getStats(controller.signal, slideshow ? undefined : period).then(stats => {
+      if (!controller.signal.aborted) setResult({ period, stats });
     }).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
+      if (!controller.signal.aborted) setFailedPeriod(period);
     });
     return () => controller.abort();
-  }, [api, attempt]);
+  }, [api, period, slideshow]);
 
-  const status = failed ? <div className="status-panel error" role="alert">
-    <strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>Retry</button>
+  const stats = result?.period === period ? result.stats : undefined;
+  const status = failedPeriod === period ? <div className="status-panel error" role="alert">
+    <strong>We couldn’t load your stats.</strong><button className="button button-secondary" type="button" onClick={() => setPeriod(current => ({ ...current }))}>Retry</button>
   </div> : <div className="status-panel" role="status"><span className="spinner" />Loading your stats…</div>;
 
   if (slideshow) return <main className="stats-slideshow">
@@ -40,10 +44,29 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
 
   return <section className="page stats-page">
     <div className="page-heading compact">
-      <div><p className="eyebrow">Your reading life</p><h1>Stats</h1><p className="lede">See what you’ve read this year and what’s on your shelf.</p></div>
+      <div><p className="eyebrow">Your reading life</p><h1>Stats</h1><p className="lede">See what you’ve read and added to your library.</p></div>
       <a className="button button-primary stats-slideshow-link" href={paths.statsSlideshow}>Play slideshow</a>
     </div>
-    {stats ? <StatsSummary stats={stats} /> : status}
+    {result && <div className="stats-filters" role="group" aria-label="Stats period">
+      <label>Year
+        <select value={period.year ?? result.stats.year} onChange={event => {
+          const year = Number(event.currentTarget.value);
+          setPeriod(current => ({ ...current, year }));
+        }}>
+          {result.stats.availableYears.map(year => <option key={year} value={year}>{year}</option>)}
+        </select>
+      </label>
+      <label>Month
+        <select value={period.month ?? ''} onChange={event => {
+          const month = Number(event.currentTarget.value) || undefined;
+          setPeriod(current => ({ ...current, month }));
+        }}>
+          <option value="">All months</option>
+          {fullMonths.map((month, index) => <option key={index} value={index + 1}>{month}</option>)}
+        </select>
+      </label>
+    </div>}
+    {stats ? <StatsSummary stats={stats} month={period.month} /> : status}
   </section>;
 }
 
@@ -127,19 +150,21 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
-function StatsSummary({ stats }: { stats: Stats }) {
+function StatsSummary({ stats, month }: { stats: Stats; month?: number }) {
   const booksReadThisYear = countBooksReadThisYear(stats);
+  const booksFinished = month === undefined ? booksReadThisYear : stats.booksReadByMonth[month - 1];
+  const periodLabel = month === undefined ? String(stats.year) : `${fullMonths[month - 1]} ${stats.year}`;
   const monthly = stats.booksReadByMonth.map((count, index) => ({ name: months[index], count }));
-  const topGenres = stats.genres.slice(0, genreLimit);
+  const topGenres = stats.genresRead.slice(0, genreLimit);
   return <>
     <dl className="stats-totals">
-      <div><dt>Books finished in {stats.year}</dt><dd>{number.format(booksReadThisYear)}</dd></div>
-      <div><dt>Pages read in {stats.year}</dt><dd>{number.format(stats.pagesRead)}<small className="stats-note">From finished books with a known page count</small></dd></div>
-      <div><dt>Books on your shelf</dt><dd>{number.format(stats.libraryBooks)}</dd></div>
+      <div><dt>Books finished in {periodLabel}</dt><dd>{number.format(booksFinished)}</dd></div>
+      <div><dt>Pages read in {periodLabel}</dt><dd>{number.format(stats.pagesRead)}<small className="stats-note">From finished books with a known page count</small></dd></div>
+      <div><dt>Books added to library in {periodLabel}</dt><dd>{number.format(stats.booksAddedToLibrary)}</dd></div>
     </dl>
     <div className="stats-charts">
       <section className="stats-panel" aria-labelledby="reading-stats-heading">
-        <h2 id="reading-stats-heading">Reading by month</h2>
+        <h2 id="reading-stats-heading">Reading by month in {stats.year}</h2>
         <p className="stats-note">Books finished each month in {stats.year}, based on the finish dates you’ve entered.</p>
         {booksReadThisYear > 0 ? <>
           <div className="stats-chart">
@@ -154,28 +179,28 @@ function StatsSummary({ stats }: { stats: Stats }) {
             </ResponsiveContainer>
           </div>
           <ChartCounts title="View monthly counts" entries={monthly} />
-        </> : <p className="stats-empty">No books with a finish date this year yet. You can add one from Reading History.</p>}
-        {stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">Read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
+        </> : <p className="stats-empty">No books finished in {stats.year}. You can add finish dates from Reading History.</p>}
+        {month === undefined && stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">All-time read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
       </section>
       <section className="stats-panel" aria-labelledby="genre-stats-heading">
-        <h2 id="genre-stats-heading">Library genres</h2>
-        <p className="stats-note">{stats.genres.length > genreLimit ? `Top ${genreLimit} genres on your shelf. ` : ''}A book can count toward more than one genre.</p>
+        <h2 id="genre-stats-heading">Genres read in {periodLabel}</h2>
+        <p className="stats-note">{stats.genresRead.length > genreLimit ? `Top ${genreLimit} genres. ` : ''}A finished book can count toward more than one genre.</p>
         {topGenres.length > 0 ? <>
           <div className="stats-chart">
             <ResponsiveContainer width="100%" height={Math.max(160, topGenres.length * 32 + 36)}>
-              <BarChart layout="vertical" data={topGenres} title="Most common genres on your shelf" margin={{ top: 8, right: 12 }}>
+              <BarChart layout="vertical" data={topGenres} title="Most common genres among finished books" margin={{ top: 8, right: 12 }}>
                 <CartesianGrid horizontal={false} stroke="#e6e5dd" />
                 <XAxis type="number" allowDecimals={false} tickLine={false} tick={{ fontSize: 12 }} />
                 <YAxis type="category" dataKey="name" width={115} tickLine={false} tick={{ fontSize: 12 }}
                   tickFormatter={name => name.length > 15 ? `${name.slice(0, 14)}…` : name} />
                 <Tooltip />
-                <Bar dataKey="count" name="Books on shelf" fill="#a16037" radius={[0, 4, 4, 0]} maxBarSize={20} isAnimationActive={false} />
+                <Bar dataKey="count" name="Books finished" fill="#a16037" radius={[0, 4, 4, 0]} maxBarSize={20} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <ChartCounts title="View all genre counts" entries={stats.genres} />
-        </> : <p className="stats-empty">{stats.libraryBooks ? 'None of your shelf books have genre tags yet.' : 'Add books to your library to see its genres here.'}</p>}
-        {stats.booksWithoutGenres > 0 && <p className="stats-note stats-count-note">Shelf books without genre tags: {number.format(stats.booksWithoutGenres)}</p>}
+          <ChartCounts title="View all genre counts" entries={stats.genresRead} />
+        </> : <p className="stats-empty">{booksFinished ? 'None of the books finished in this period have genre tags.' : `No books finished in ${periodLabel}.`}</p>}
+        {stats.finishedBooksWithoutGenres > 0 && <p className="stats-note stats-count-note">Finished books without genre tags: {number.format(stats.finishedBooksWithoutGenres)}</p>}
       </section>
     </div>
   </>;

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Xunit;
 
 namespace MyLittleLibrary.IntegrationTests;
@@ -27,6 +29,10 @@ public sealed class StatsTests
         Assert.Equal(0, stats.BooksWithoutFinishDate);
         Assert.Equal(0, stats.BooksWithoutGenres);
         Assert.Empty(stats.Genres);
+        Assert.Equal([stats.Year], stats.AvailableYears);
+        Assert.Equal(0, stats.BooksAddedToLibrary);
+        Assert.Empty(stats.GenresRead);
+        Assert.Equal(0, stats.FinishedBooksWithoutGenres);
         Assert.Equal(new int[12], stats.BooksReadByMonth);
         Assert.Empty(api.Catalog.Requests);
     }
@@ -117,6 +123,80 @@ public sealed class StatsTests
         Assert.Empty(stats.Genres);
     }
 
+    [Fact]
+    public async Task PeriodsFilterReadingByFinishDateAndLibraryByAddDate()
+    {
+        await using var api = new ApiScenario();
+        using var bob = api.CreateClient("Bob");
+        await SeedWorksAsync(api);
+        var currentYear = DateTime.UtcNow.Year;
+        var year = currentYear - 1;
+
+        await SaveAsync(api.Client, true, ReadingState.Read, "OL1W", 250, finishDate: new DateOnly(year, 1, 31));
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL2W", null, finishDate: new DateOnly(year, 2, 1));
+        await SaveAsync(api.Client, false, ReadingState.Read, "OL3W", 900, finishDate: new DateOnly(year - 1, 1, 1));
+        await SaveAsync(api.Client, true, ReadingState.DidNotFinish, "OL4W", 500, finishDate: new DateOnly(year, 2, 2));
+        await SaveAsync(api.Client, true, null, "OL5W", 600);
+        await SaveAsync(bob, true, ReadingState.Read, "OL1W", 700, finishDate: new DateOnly(year - 3, 1, 1));
+
+        var ownerKey = Convert.ToHexStringLower(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(new[] { "urn:mylittlelibrary:tests", "Reader" })));
+        using (var session = api.Store.OpenAsyncSession())
+        {
+            var entries = await session.LoadAsync<ReadingHistoryEntry>(new[] { "OL1W", "OL4W", "OL5W" }
+                .Select(id => ReadingHistoryEntry.DocumentId(ownerKey, id)), Ct);
+            entries[ReadingHistoryEntry.DocumentId(ownerKey, "OL1W")].AddedToLibraryAt = new DateTimeOffset(year, 2, 1, 0, 0, 0, TimeSpan.Zero);
+            entries[ReadingHistoryEntry.DocumentId(ownerKey, "OL4W")].AddedToLibraryAt = new DateTimeOffset(year, 2, 28, 23, 59, 59, TimeSpan.Zero);
+            entries[ReadingHistoryEntry.DocumentId(ownerKey, "OL5W")].AddedToLibraryAt = new DateTimeOffset(year - 2, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            await session.SaveChangesAsync(Ct);
+        }
+
+        var annual = await GetStatsAsync(api.Client, $"?year={year}");
+        Assert.Equal(year, annual.Year);
+        Assert.Equal([currentYear, year, year - 1, year - 2], annual.AvailableYears);
+        Assert.Equal([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], annual.BooksReadByMonth);
+        Assert.Equal(250, annual.PagesRead);
+        Assert.Equal(2, annual.BooksAddedToLibrary);
+        Assert.Equal([new GenreCount("Fantasy", 1)], annual.GenresRead);
+        Assert.Equal(1, annual.FinishedBooksWithoutGenres);
+
+        var january = await GetStatsAsync(api.Client, $"?year={year}&month=1");
+        Assert.Equal(250, january.PagesRead);
+        Assert.Equal(0, january.BooksAddedToLibrary);
+        Assert.Equal([new GenreCount("Fantasy", 1)], january.GenresRead);
+        Assert.Equal(0, january.FinishedBooksWithoutGenres);
+
+        var february = await GetStatsAsync(api.Client, $"?year={year}&month=2");
+        Assert.Equal(annual.BooksReadByMonth, february.BooksReadByMonth);
+        Assert.Equal(0, february.PagesRead);
+        Assert.Equal(2, february.BooksAddedToLibrary);
+        Assert.Empty(february.GenresRead);
+        Assert.Equal(1, february.FinishedBooksWithoutGenres);
+
+        var previousJanuary = await GetStatsAsync(api.Client, $"?year={year - 1}&month=1");
+        Assert.Equal(900, previousJanuary.PagesRead);
+        Assert.Equal([new GenreCount("Adventure", 1), new GenreCount("Mystery", 1)], previousJanuary.GenresRead);
+        Assert.Equal(0, previousJanuary.BooksAddedToLibrary);
+
+        var olderJanuary = await GetStatsAsync(api.Client, $"?year={year - 2}&month=1");
+        Assert.Equal(1, olderJanuary.BooksAddedToLibrary);
+        Assert.Equal(0, olderJanuary.BooksReadByMonth.Sum());
+        Assert.Empty(olderJanuary.GenresRead);
+        Assert.Empty(api.Catalog.Requests);
+    }
+
+    [Theory]
+    [InlineData("year=0")]
+    [InlineData("year=10000")]
+    [InlineData("month=0")]
+    [InlineData("month=13")]
+    public async Task StatsRejectInvalidPeriods(string query)
+    {
+        await using var api = new ApiScenario();
+        using var response = await api.Client.GetAsync($"{StatsPath}?{query}", Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private static async Task SeedWorksAsync(ApiScenario api)
     {
         using var session = api.Store.OpenAsyncSession();
@@ -124,7 +204,7 @@ public sealed class StatsTests
         {
             ("OL1W", "Fantasy work", new[] { "Fantasy" }),
             ("OL2W", "Untagged work", Array.Empty<string>()),
-            ("OL3W", "Old work", new[] { "Mystery" }),
+            ("OL3W", "Old work", new[] { "Mystery", " mystery ", "Adventure" }),
             ("OL4W", "Future work", new[] { "Science Fiction" }),
             ("OL5W", "Undated work", new[] { "Fantasy" })
         })
@@ -160,9 +240,9 @@ public sealed class StatsTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    private static async Task<LibraryStats> GetStatsAsync(HttpClient client)
+    private static async Task<LibraryStats> GetStatsAsync(HttpClient client, string query = "")
     {
-        using var response = await client.GetAsync(StatsPath, Ct);
+        using var response = await client.GetAsync(StatsPath + query, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.Private);
         Assert.True(response.Headers.CacheControl?.NoStore);

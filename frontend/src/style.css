@@ -38,8 +38,8 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .button-added { color: #2d6851; background: #e2eee5; }
 .add-page-action { display: flex; justify-content: center; margin-top: 40px; }
 .gallery-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 28px; padding: 18px; border: 1px solid #e1e7df; border-radius: 12px; background: #fbfcfa; }
-.gallery-filters label { display: grid; gap: 5px; color: #53665b; font-size: .78rem; font-weight: 700; }
-.gallery-filters input, .gallery-filters select { min-height: 38px; padding: 7px 9px; border: 1px solid #cbd6cc; border-radius: 6px; background: white; color: #30483c; font: inherit; }
+.gallery-filters label, .stats-filters label { display: grid; gap: 5px; color: #53665b; font-size: .78rem; font-weight: 700; }
+.gallery-filters input, .gallery-filters select, .stats-filters select { min-height: 38px; padding: 7px 9px; border: 1px solid #cbd6cc; border-radius: 6px; background: white; color: #30483c; font: inherit; }
 .gallery-date-filter { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px 8px; }
 .gallery-date-filter input { grid-column: 1 / -1; width: 9.5rem; }
 .gallery-clear-date { border: 0; padding: 4px; background: transparent; color: #365847; font-size: .75rem; text-decoration: underline; }
@@ -179,6 +179,7 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 
 .edition-details { margin: 9px 0 16px; color: #8a948d; font-size: .72rem; line-height: 1.45; }
 .edition-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.stats-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .stats-totals, .stats-charts { display: grid; gap: 16px; }
 .stats-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; }
 .stats-charts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
