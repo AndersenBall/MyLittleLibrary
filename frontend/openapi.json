@@ -933,6 +933,24 @@
           "Stats"
         ],
         "operationId": "getLibraryStats",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -940,6 +958,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LibraryStats"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }
@@ -1715,12 +1743,16 @@
       },
       "LibraryStats": {
         "required": [
+          "availableYears",
+          "booksAddedToLibrary",
           "booksRead",
           "booksReadByMonth",
           "booksReadInPastYear",
           "booksWithoutFinishDate",
           "booksWithoutGenres",
+          "finishedBooksWithoutGenres",
           "genres",
+          "genresRead",
           "libraryBooks",
           "pagesRead",
           "year"
@@ -1767,6 +1799,27 @@
             "items": {
               "$ref": "#/components/schemas/GenreCount"
             }
+          },
+          "availableYears": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "booksAddedToLibrary": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "genresRead": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreCount"
+            }
+          },
+          "finishedBooksWithoutGenres": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

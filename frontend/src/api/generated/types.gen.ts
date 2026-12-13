@@ -182,6 +182,10 @@ export type LibraryStats = {
     booksReadByMonth: Array<number>;
     booksWithoutGenres: number;
     genres: Array<GenreCount>;
+    availableYears: Array<number>;
+    booksAddedToLibrary: number;
+    genresRead: Array<GenreCount>;
+    finishedBooksWithoutGenres: number;
 };
 
 export type ProblemDetails = {
@@ -772,9 +776,21 @@ export type UpdateBookReviewResponse = UpdateBookReviewResponses[keyof UpdateBoo
 export type GetLibraryStatsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        year?: number;
+        month?: number;
+    };
     url: '/api/stats';
 };
+
+export type GetLibraryStatsErrors = {
+    /**
+     * Bad Request
+     */
+    400: HttpValidationProblemDetails;
+};
+
+export type GetLibraryStatsError = GetLibraryStatsErrors[keyof GetLibraryStatsErrors];
 
 export type GetLibraryStatsResponses = {
     /**
