@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, DefaultZIndexes, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, usePlotArea } from 'recharts';
 import type { LibraryApi } from '../api/api';
 import { paths } from '../app/routes';
+import { FinishedBooks } from './FinishedBooks';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
 const fullMonthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
@@ -72,7 +73,7 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
       </span> : <span className="stats-note" role="status">Updating stats…</span>)}
     </div>}
     {displayedResult ? <StatsSummary stats={displayedResult.stats} month={displayedResult.period.month}
-      selectedMonth={period.month} onSelectMonth={selectMonth} /> : status}
+      selectedMonth={period.month} onSelectMonth={selectMonth} api={api} onBooksChange={retry} /> : status}
   </section>;
 }
 
@@ -156,8 +157,9 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
-function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
+function StatsSummary({ stats, month, selectedMonth, onSelectMonth, api, onBooksChange }: {
   stats: Stats; month?: number; selectedMonth?: number; onSelectMonth: (month: number) => void;
+  api: LibraryApi; onBooksChange: () => void;
 }) {
   const booksReadThisYear = countBooksReadThisYear(stats);
   const booksFinished = month === undefined ? booksReadThisYear : stats.booksReadByMonth[month - 1];
@@ -183,12 +185,12 @@ function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
                 <YAxis allowDecimals={false} width={30} tickLine={false} tick={{ fontSize: 12 }} />
                 <Tooltip cursor={{ fill: '#e9eee8', pointerEvents: 'none' }} />
                 <Bar dataKey="count" name="Books finished" fill="#2f5b4b" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
-                <MonthTargets selectedMonth={selectedMonth} onSelectMonth={onSelectMonth} />
+                <MonthTargets counts={stats.booksReadByMonth} selectedMonth={selectedMonth} onSelectMonth={onSelectMonth} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <ChartCounts title="View monthly counts" entries={monthly} />
         </> : <p className="stats-empty">No books finished in {stats.year}. You can add finish dates from Reading History.</p>}
+        {booksReadThisYear > 0 && <FinishedBooks api={api} year={stats.year} month={month} periodLabel={periodLabel} onChange={onBooksChange} />}
         {month === undefined && stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">All-time read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
       </section>
       <section className="stats-panel" aria-labelledby="genre-stats-heading">
@@ -215,7 +217,7 @@ function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
   </>;
 }
 
-function MonthTargets({ selectedMonth, onSelectMonth }: { selectedMonth?: number; onSelectMonth: (month: number) => void }) {
+function MonthTargets({ counts, selectedMonth, onSelectMonth }: { counts: number[]; selectedMonth?: number; onSelectMonth: (month: number) => void }) {
   const plot = usePlotArea();
   if (!plot) return null;
   const columnWidth = plot.width / fullMonths.length;
@@ -224,7 +226,7 @@ function MonthTargets({ selectedMonth, onSelectMonth }: { selectedMonth?: number
     const month = index + 1;
     return <rect key={month} className="stats-month-target" x={plot.x + index * columnWidth} y={plot.y}
       width={columnWidth} height={plot.height} role="button" tabIndex={0}
-      aria-label={`Filter stats to ${label}`} aria-pressed={month === selectedMonth}
+      aria-label={`Filter stats to ${label}`} aria-description={`${number.format(counts[index])} finished`} aria-pressed={month === selectedMonth}
       onClick={() => onSelectMonth(month)} onKeyDown={event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();

@@ -200,6 +200,14 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .stats-counts dl { margin: 0; }
 .stats-counts dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #e6e5dd; overflow-wrap: anywhere; }
 .stats-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.stats-finished-books { --book-row-height: 2.75rem; max-block-size: calc(10 * var(--book-row-height)); overflow-y: auto; overscroll-behavior-y: contain; }
+.stats-finished-books ul { margin: 0; padding: 0; list-style: none; }
+.stats-finished-books button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; height: var(--book-row-height); padding: 0 .35rem; border: 0; border-bottom: 1px solid #e6e5dd; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stats-finished-books button:hover { background: #e9eee8; }
+.stats-finished-books button:focus-visible { outline-offset: -2px; }
+.stats-finished-books button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stats-finished-books time { flex: none; color: #53665b; }
+.stats-finished-books [aria-hidden] { height: 1px; }
 .stats-slideshow-link { text-decoration: none; text-align: center; }
 
 .stats-slideshow {
