@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, DefaultZIndexes, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, usePlotArea } from 'recharts';
 import type { LibraryApi } from '../api/api';
 import { paths } from '../app/routes';
-import { FinishedBooks } from './FinishedBooks';
+import { StatsBooks } from './StatsBooks';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
 const fullMonthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
@@ -22,6 +22,7 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
   const [period, setPeriod] = useState<Period>({});
   const [result, setResult] = useState<{ period: Period; stats: Stats }>();
   const [failedPeriod, setFailedPeriod] = useState<Period>();
+  const [booksRevision, setBooksRevision] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,7 +74,10 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
       </span> : <span className="stats-note" role="status">Updating stats…</span>)}
     </div>}
     {displayedResult ? <StatsSummary stats={displayedResult.stats} month={displayedResult.period.month}
-      selectedMonth={period.month} onSelectMonth={selectMonth} api={api} onBooksChange={retry} /> : status}
+      selectedMonth={period.month} onSelectMonth={selectMonth} api={api} booksRevision={booksRevision} onBooksChange={() => {
+        retry();
+        setBooksRevision(current => current + 1);
+      }} /> : status}
   </section>;
 }
 
@@ -157,20 +161,23 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
-function StatsSummary({ stats, month, selectedMonth, onSelectMonth, api, onBooksChange }: {
+function StatsSummary({ stats, month, selectedMonth, onSelectMonth, api, booksRevision, onBooksChange }: {
   stats: Stats; month?: number; selectedMonth?: number; onSelectMonth: (month: number) => void;
-  api: LibraryApi; onBooksChange: () => void;
+  api: LibraryApi; booksRevision: number; onBooksChange: () => void;
 }) {
   const booksReadThisYear = countBooksReadThisYear(stats);
   const booksFinished = month === undefined ? booksReadThisYear : stats.booksReadByMonth[month - 1];
   const periodLabel = month === undefined ? String(stats.year) : `${fullMonths[month - 1]} ${stats.year}`;
   const monthly = stats.booksReadByMonth.map((count, index) => ({ name: months[index], count }));
   const topGenres = stats.genresRead.slice(0, genreLimit);
+  const bookListProps = { api, year: stats.year, month, periodLabel, revision: booksRevision, onChange: onBooksChange };
   return <>
     <dl className="stats-totals">
       <div><dt>Books finished in {periodLabel}</dt><dd>{number.format(booksFinished)}</dd></div>
       <div><dt>Pages read in {periodLabel}</dt><dd>{number.format(stats.pagesRead)}<small className="stats-note">From finished books with a known page count</small></dd></div>
-      <div><dt>Books added to library in {periodLabel}</dt><dd>{number.format(stats.booksAddedToLibrary)}</dd></div>
+      <div><dt>Books added to library in {periodLabel}</dt><dd>{number.format(stats.booksAddedToLibrary)}</dd>
+        <dd className="stats-total-books"><StatsBooks {...bookListProps} view="library" count={stats.booksAddedToLibrary} /></dd>
+      </div>
     </dl>
     <div className="stats-charts">
       <section className="stats-panel" aria-labelledby="reading-stats-heading">
@@ -190,7 +197,7 @@ function StatsSummary({ stats, month, selectedMonth, onSelectMonth, api, onBooks
             </ResponsiveContainer>
           </div>
         </> : <p className="stats-empty">No books finished in {stats.year}. You can add finish dates from Reading History.</p>}
-        {booksReadThisYear > 0 && <FinishedBooks api={api} year={stats.year} month={month} periodLabel={periodLabel} onChange={onBooksChange} />}
+        {booksReadThisYear > 0 && <StatsBooks {...bookListProps} view="history" count={booksFinished} />}
         {month === undefined && stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">All-time read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
       </section>
       <section className="stats-panel" aria-labelledby="genre-stats-heading">

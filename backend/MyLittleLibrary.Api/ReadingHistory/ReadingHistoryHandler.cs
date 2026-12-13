@@ -78,7 +78,7 @@ public static class ReadingHistoryHandler
     public static async Task<Results<Ok<BookGalleryPage>, ProblemHttpResult>> ListBooks(
         string view, string? state, string? startedFrom, string? startedTo,
         string? finishedFrom, string? finishedTo, string? format, string? minRating, bool? unrated,
-        int? page, int? pageSize, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
+        string? addedFrom, string? addedTo, int? page, int? pageSize, ClaimsPrincipal user, IDocumentStore store, CancellationToken ct)
     {
         if (view is not ("library" or "history"))
             return TypedResults.Problem(detail: "The view must be library or history.", statusCode: 400);
@@ -104,9 +104,10 @@ public static class ReadingHistoryHandler
         }
 
         if (!TryDate(startedFrom, out var startFrom) || !TryDate(startedTo, out var startTo) ||
-            !TryDate(finishedFrom, out var finishFrom) || !TryDate(finishedTo, out var finishTo))
+            !TryDate(finishedFrom, out var finishFrom) || !TryDate(finishedTo, out var finishTo) ||
+            !TryDate(addedFrom, out var libraryFrom) || !TryDate(addedTo, out var libraryTo))
             return TypedResults.Problem(detail: "Dates must use ISO format YYYY-MM-DD.", statusCode: 400);
-        if (startFrom > startTo || finishFrom > finishTo)
+        if (startFrom > startTo || finishFrom > finishTo || libraryFrom > libraryTo)
             return TypedResults.Problem(detail: "Date range bounds cannot be reversed.", statusCode: 400);
 
         decimal? rating = null;
@@ -134,6 +135,12 @@ public static class ReadingHistoryHandler
         if (startTo is { } st) query = query.Where(entry => entry.StartDate != null && entry.StartDate <= st);
         if (finishFrom is { } ff) query = query.Where(entry => entry.FinishDate >= ff);
         if (finishTo is { } ft) query = query.Where(entry => entry.FinishDate != null && entry.FinishDate <= ft);
+        if (libraryFrom is { } lf) query = query.Where(entry => entry.AddedToLibraryAt >= LibraryTimestamp(lf));
+        if (libraryTo is { } lt)
+        {
+            var endOfDay = new DateTimeOffset(lt.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+            query = query.Where(entry => entry.AddedToLibraryAt != null && entry.AddedToLibraryAt <= endOfDay);
+        }
         if (requestedFormat is { } selectedFormat) query = query.Where(entry => entry.Format == selectedFormat);
         if (rating is { } minimumRating) query = query.Where(entry => entry.Rating >= minimumRating);
         if (unrated is true) query = query.Where(entry => entry.Rating == null);
