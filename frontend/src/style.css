@@ -189,7 +189,8 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .stats-charts { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
 .stats-totals > div, .stats-panel { min-width: 0; padding: clamp(14px, 2.5vw, 24px); border: 1px solid #e5e6df; border-radius: 12px; background: #fbfbf8; }
 .stats-totals dt { color: #52655b; font-weight: 700; }
-.stats-totals dd { margin: 6px 0 0; color: #2f5b4b; font: 700 clamp(1.8rem, 4vw, 2.65rem)/1.15 'Playfair Display', Georgia, serif; overflow-wrap: anywhere; }
+.stats-totals dd:first-of-type { margin: 6px 0 0; color: #2f5b4b; font: 700 clamp(1.8rem, 4vw, 2.65rem)/1.15 'Playfair Display', Georgia, serif; overflow-wrap: anywhere; }
+.stats-total-books { margin: 0; }
 .stats-totals small { display: block; margin-top: 8px; font-family: 'DM Sans', system-ui, sans-serif; font-weight: 400; }
 .stats-panel h2 { margin-bottom: 6px; font-family: 'Playfair Display', Georgia, serif; font-size: 1.4rem; }
 .stats-note { color: #52655b; font-size: .85rem; line-height: 1.45; }
@@ -200,6 +201,14 @@ h1 { margin-bottom: 10px; color: #23352f; font-family: 'Playfair Display', Georg
 .stats-counts dl { margin: 0; }
 .stats-counts dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #e6e5dd; overflow-wrap: anywhere; }
 .stats-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.stats-book-list { --book-row-height: 2.75rem; max-block-size: calc(10 * var(--book-row-height)); overflow-y: auto; overscroll-behavior-y: contain; }
+.stats-book-list ul { margin: 0; padding: 0; list-style: none; }
+.stats-book-list button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; height: var(--book-row-height); padding: 0 .35rem; border: 0; border-bottom: 1px solid #e6e5dd; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stats-book-list button:hover { background: #e9eee8; }
+.stats-book-list button:focus-visible { outline-offset: -2px; }
+.stats-book-list button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stats-book-list time { flex: none; color: #53665b; }
+.stats-book-list [aria-hidden] { height: 1px; }
 .stats-slideshow-link { text-decoration: none; text-align: center; }
 
 .stats-slideshow {

@@ -69,6 +69,32 @@ public sealed class GalleryFilteringTests
     }
 
     [Fact]
+    public async Task LibraryAddDatesIncludeBothUtcDaysAndFilterBeforePaging()
+    {
+        await using var api = new ApiScenario();
+        await SeedAsync(api, ("OL1W", "First day"), ("OL2W", "Last day"), ("OL3W", "Too early"),
+            ("OL4W", "Too late"), ("OL5W", "Not owned"), ("OL6W", "Other owner"));
+        var start = new DateTimeOffset(2024, 2, 1, 0, 0, 0, TimeSpan.Zero);
+        var end = start.AddMonths(1);
+        await SeedEntryAsync(api, "Reader", "OL1W", library: true, added: start);
+        await SeedEntryAsync(api, "Reader", "OL2W", library: true, added: end.AddTicks(-1), state: ReadingState.ToBeRead);
+        await SeedEntryAsync(api, "Reader", "OL3W", library: true, added: start.AddTicks(-1), state: ReadingState.Read, finish: new(2024, 2, 1));
+        await SeedEntryAsync(api, "Reader", "OL4W", library: true, added: end);
+        await SeedEntryAsync(api, "Reader", "OL5W", state: ReadingState.Read, finish: new(2024, 2, 29));
+        await SeedEntryAsync(api, "Other", "OL6W", library: true, added: start);
+
+        const string query = "library&addedFrom=2024-02-01&addedTo=2024-02-29&pageSize=1";
+        var first = await GetPageAsync(api.Client, query);
+        var second = await GetPageAsync(api.Client, query + "&page=2");
+        Assert.Equal(2, first.TotalCount);
+        Assert.Equal(2, second.TotalCount);
+        Assert.Equal("OL2W", Assert.Single(first.Items).WorkId);
+        Assert.Equal("OL1W", Assert.Single(second.Items).WorkId);
+        Assert.Equal(["OL2W", "OL1W", "OL3W"],
+            (await GetPageAsync(api.Client, "library&addedTo=2024-02-29")).Items.Select(x => x.WorkId));
+    }
+
+    [Fact]
     public async Task ViewsSortByTheirOwnDatesBeforePagingAndExcludeOrphans()
     {
         await using var api = new ApiScenario();
@@ -120,6 +146,8 @@ public sealed class GalleryFilteringTests
     [InlineData("view=library&startedFrom=2026-02-30")]
     [InlineData("view=library&startedFrom=2026-02-02&startedTo=2026-02-01")]
     [InlineData("view=library&finishedFrom=2026-02-02&finishedTo=2026-02-01")]
+    [InlineData("view=library&addedFrom=2026-02-30")]
+    [InlineData("view=library&addedFrom=2026-02-02&addedTo=2026-02-01")]
     [InlineData("view=library&minRating=4.2")]
     [InlineData("view=library&minRating=1,0")]
     [InlineData("view=library&minRating=5.5")]

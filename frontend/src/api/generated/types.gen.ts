@@ -485,6 +485,8 @@ export type ListBooksData = {
         format?: string;
         minRating?: string;
         unrated?: boolean;
+        addedFrom?: string;
+        addedTo?: string;
         page?: number;
         pageSize?: number;
     };

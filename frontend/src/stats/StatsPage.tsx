@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, DefaultZIndexes, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, usePlotArea } from 'recharts';
 import type { LibraryApi } from '../api/api';
 import { paths } from '../app/routes';
+import { StatsBooks } from './StatsBooks';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
 const fullMonthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
@@ -21,6 +22,7 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
   const [period, setPeriod] = useState<Period>({});
   const [result, setResult] = useState<{ period: Period; stats: Stats }>();
   const [failedPeriod, setFailedPeriod] = useState<Period>();
+  const [booksRevision, setBooksRevision] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,7 +74,10 @@ export default function StatsPage({ api, slideshow = false }: { api: LibraryApi;
       </span> : <span className="stats-note" role="status">Updating stats…</span>)}
     </div>}
     {displayedResult ? <StatsSummary stats={displayedResult.stats} month={displayedResult.period.month}
-      selectedMonth={period.month} onSelectMonth={selectMonth} /> : status}
+      selectedMonth={period.month} onSelectMonth={selectMonth} api={api} booksRevision={booksRevision} onBooksChange={() => {
+        retry();
+        setBooksRevision(current => current + 1);
+      }} /> : status}
   </section>;
 }
 
@@ -156,19 +161,23 @@ function StatsSlideshow({ stats }: { stats: Stats }) {
   </section><button type="button" className="stat-slide-next" aria-label="Next stat" onClick={advance} /></>;
 }
 
-function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
+function StatsSummary({ stats, month, selectedMonth, onSelectMonth, api, booksRevision, onBooksChange }: {
   stats: Stats; month?: number; selectedMonth?: number; onSelectMonth: (month: number) => void;
+  api: LibraryApi; booksRevision: number; onBooksChange: () => void;
 }) {
   const booksReadThisYear = countBooksReadThisYear(stats);
   const booksFinished = month === undefined ? booksReadThisYear : stats.booksReadByMonth[month - 1];
   const periodLabel = month === undefined ? String(stats.year) : `${fullMonths[month - 1]} ${stats.year}`;
   const monthly = stats.booksReadByMonth.map((count, index) => ({ name: months[index], count }));
   const topGenres = stats.genresRead.slice(0, genreLimit);
+  const bookListProps = { api, year: stats.year, month, periodLabel, revision: booksRevision, onChange: onBooksChange };
   return <>
     <dl className="stats-totals">
       <div><dt>Books finished in {periodLabel}</dt><dd>{number.format(booksFinished)}</dd></div>
       <div><dt>Pages read in {periodLabel}</dt><dd>{number.format(stats.pagesRead)}<small className="stats-note">From finished books with a known page count</small></dd></div>
-      <div><dt>Books added to library in {periodLabel}</dt><dd>{number.format(stats.booksAddedToLibrary)}</dd></div>
+      <div><dt>Books added to library in {periodLabel}</dt><dd>{number.format(stats.booksAddedToLibrary)}</dd>
+        <dd className="stats-total-books"><StatsBooks {...bookListProps} view="library" count={stats.booksAddedToLibrary} /></dd>
+      </div>
     </dl>
     <div className="stats-charts">
       <section className="stats-panel" aria-labelledby="reading-stats-heading">
@@ -183,12 +192,12 @@ function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
                 <YAxis allowDecimals={false} width={30} tickLine={false} tick={{ fontSize: 12 }} />
                 <Tooltip cursor={{ fill: '#e9eee8', pointerEvents: 'none' }} />
                 <Bar dataKey="count" name="Books finished" fill="#2f5b4b" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
-                <MonthTargets selectedMonth={selectedMonth} onSelectMonth={onSelectMonth} />
+                <MonthTargets counts={stats.booksReadByMonth} selectedMonth={selectedMonth} onSelectMonth={onSelectMonth} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <ChartCounts title="View monthly counts" entries={monthly} />
         </> : <p className="stats-empty">No books finished in {stats.year}. You can add finish dates from Reading History.</p>}
+        {booksReadThisYear > 0 && <StatsBooks {...bookListProps} view="history" count={booksFinished} />}
         {month === undefined && stats.booksWithoutFinishDate > 0 && <p className="stats-note stats-count-note">All-time read entries without a finish date: {number.format(stats.booksWithoutFinishDate)}</p>}
       </section>
       <section className="stats-panel" aria-labelledby="genre-stats-heading">
@@ -215,7 +224,7 @@ function StatsSummary({ stats, month, selectedMonth, onSelectMonth }: {
   </>;
 }
 
-function MonthTargets({ selectedMonth, onSelectMonth }: { selectedMonth?: number; onSelectMonth: (month: number) => void }) {
+function MonthTargets({ counts, selectedMonth, onSelectMonth }: { counts: number[]; selectedMonth?: number; onSelectMonth: (month: number) => void }) {
   const plot = usePlotArea();
   if (!plot) return null;
   const columnWidth = plot.width / fullMonths.length;
@@ -224,7 +233,7 @@ function MonthTargets({ selectedMonth, onSelectMonth }: { selectedMonth?: number
     const month = index + 1;
     return <rect key={month} className="stats-month-target" x={plot.x + index * columnWidth} y={plot.y}
       width={columnWidth} height={plot.height} role="button" tabIndex={0}
-      aria-label={`Filter stats to ${label}`} aria-pressed={month === selectedMonth}
+      aria-label={`Filter stats to ${label}`} aria-description={`${number.format(counts[index])} finished`} aria-pressed={month === selectedMonth}
       onClick={() => onSelectMonth(month)} onKeyDown={event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
